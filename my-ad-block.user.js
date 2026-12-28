@@ -1,7 +1,8 @@
 // ==UserScript==
 // @name         My Ad Block
 // @description  Removes YouTube video ads and hides ad boxes on the sites you allow. Also hides YouTube Playables and community posts.
-// @version      2.1.1
+// @version      2.1.2
+// @updateURL    https://raw.githubusercontent.com/BzzKll/Safari-Userscripts/main/my-ad-block.user.js
 // @match        *://*/*
 // @run-at       document-start
 // @inject-into  content

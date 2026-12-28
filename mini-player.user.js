@@ -1,7 +1,8 @@
 // ==UserScript==
 // @name         Mini Player
 // @description  Swipe down on a YouTube video to shrink it and keep watching while you browse.
-// @version      1.1.1
+// @version      1.1.2
+// @updateURL    https://raw.githubusercontent.com/BzzKll/Safari-Userscripts/main/mini-player.user.js
 // @match        https://m.youtube.com/*
 // @run-at       document-end
 // @inject-into  content

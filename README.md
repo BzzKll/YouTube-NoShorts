@@ -7,11 +7,11 @@ Six independent userscripts for improving the YouTube experience in Safari, espe
 | File | Version | Features |
 | --- | --- | --- |
 | [background-audio.user.js](background-audio.user.js) | 1.2.0 | Attempts to maintain audio in the background and through song transitions. |
-| [floating-video.user.js](floating-video.user.js) | 1.2.0 | Adds a picture-in-picture button on mobile YouTube; includes music videos. |
-| [mini-player.user.js](mini-player.user.js) | 1.1.1 | Swipe down to shrink the current player and keep browsing. |
-| [my-ad-block.user.js](my-ad-block.user.js) | 2.1.1 | Filters certain ad data and hides ad units, Playables and community posts. |
-| [no-shorts.user.js](no-shorts.user.js) | 1.1.0 | Hides Shorts, redirects Shorts links to the standard player and removes the Safari Smart App Banner metadata. |
-| [no-trackers.user.js](no-trackers.user.js) | 1.0.0 | Blocks selected tracking and activity-report endpoints. |
+| [floating-video.user.js](floating-video.user.js) | 1.2.1 | Adds a picture-in-picture button on mobile YouTube; includes music videos. |
+| [mini-player.user.js](mini-player.user.js) | 1.1.2 | Swipe down to shrink the current player and keep browsing. |
+| [my-ad-block.user.js](my-ad-block.user.js) | 2.1.2 | Filters certain ad data and hides ad units, Playables and community posts. |
+| [no-shorts.user.js](no-shorts.user.js) | 1.1.1 | Hides Shorts, redirects Shorts links to the standard player and removes the Safari Smart App Banner metadata. |
+| [no-trackers.user.js](no-trackers.user.js) | 1.0.1 | Blocks selected tracking and activity-report endpoints. |
 
 ## Installation on iPhone or iPad
 
@@ -20,7 +20,11 @@ Six independent userscripts for improving the YouTube experience in Safari, espe
 3. Copy the six `.user.js` files into the folder selected by your userscript manager. You can install only the scripts you want.
 4. Enable the extension in Safari settings, grant it permission for the websites where you want it to run, and reload YouTube.
 
-When updating, replace older versions instead of running duplicates. The README and test suite do not need to be copied into the userscript folder.
+### Updates
+
+Every script except Background Audio has an `@updateURL` line pointing to this repository. To update them in the Userscripts app, open its menu in Safari, tap the cloud icon and install any updates listed. The app compares version numbers, so each change needs a higher `@version`.
+
+When updating by hand, replace older versions instead of running duplicates. The README and test suite do not need to be copied into the userscript folder.
 
 **Privacy and permissions:** My Ad Block has a broad website match pattern because it also hides ad boxes outside YouTube. Limit the extension's site permissions to sites where you want it active. The other scripts target YouTube. No Trackers blocks selected endpoints, not all tracking.
 
@@ -43,6 +47,7 @@ The tests simulate player and browser events, including lock-screen pauses, song
 
 ## Changes
 
+- No Shorts 1.1.1, My Ad Block 2.1.2, No Trackers 1.0.1, Mini Player 1.1.2, Floating Video 1.2.1: added update links. No behavior changes.
 - Background Audio 1.2.0 / Floating Video 1.2.0: shared visibility handling and bounded playback recovery.
 - Mini Player 1.1.1: explicit pause and close intent.
 - My Ad Block 2.1.1: coordinates temporary ad mute and restores each affected element.

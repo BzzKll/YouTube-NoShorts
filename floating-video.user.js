@@ -1,7 +1,8 @@
 // ==UserScript==
 // @name         Floating Video
 // @description  Keeps YouTube's floating window (picture in picture) open when you leave Safari, and adds a float button.
-// @version      1.2.0
+// @version      1.2.1
+// @updateURL    https://raw.githubusercontent.com/BzzKll/Safari-Userscripts/main/floating-video.user.js
 // @match        https://m.youtube.com/*
 // @run-at       document-start
 // @inject-into  content
