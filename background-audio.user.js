@@ -1,7 +1,8 @@
 // ==UserScript==
 // @name         Background Audio
 // @description  Attempts to preserve YouTube playback and sound when Safari is backgrounded.
-// @version      1.2.0
+// @version      1.2.1
+// @updateURL    https://raw.githubusercontent.com/BzzKll/Safari-Userscripts/main/background-audio.user.js
 // @match        https://m.youtube.com/*
 // @match        https://www.youtube.com/*
 // @run-at       document-start
