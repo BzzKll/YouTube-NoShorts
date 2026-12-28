@@ -1,57 +1,99 @@
 # Safari Userscripts
 
-Six independent userscripts for improving the YouTube experience in Safari, especially on iPhone and iPad. They are designed to work together or individually with a userscript manager.
+Scripts that remove Shorts, ads and clutter from YouTube in Safari on iPhone. Use all of them or only the ones you want.
 
-## Scripts
+| Script | What it does |
+| --- | --- |
+| [No Shorts](no-shorts.user.js) | Hides Shorts, opens Shorts links in the normal player, and tries to remove the "get the app" banner. |
+| [My Ad Block](my-ad-block.user.js) | Removes video ads, ad boxes, Playables and community posts. |
+| [No Trackers](no-trackers.user.js) | Blocks many of YouTube's ad trackers and activity logs. Your watch history still works. |
+| [Mini Player](mini-player.user.js) | Swipe down to shrink a video and keep browsing YouTube. |
+| [Floating Video](floating-video.user.js) | Keeps a video playing in a floating window when you leave Safari. Includes music videos. |
+| [Background Audio](background-audio.user.js) | Attempts to keep audio going in the background and between songs. |
 
-| File | Version | Features |
-| --- | --- | --- |
-| [background-audio.user.js](background-audio.user.js) | 1.2.1 | Attempts to maintain audio in the background and through song transitions. |
-| [floating-video.user.js](floating-video.user.js) | 1.2.1 | Adds a picture-in-picture button on mobile YouTube; includes music videos. |
-| [mini-player.user.js](mini-player.user.js) | 1.1.2 | Swipe down to shrink the current player and keep browsing. |
-| [my-ad-block.user.js](my-ad-block.user.js) | 2.1.2 | Filters certain ad data and hides ad units, Playables and community posts. |
-| [no-shorts.user.js](no-shorts.user.js) | 1.1.1 | Hides Shorts, redirects Shorts links to the standard player and removes the Safari Smart App Banner metadata. |
-| [no-trackers.user.js](no-trackers.user.js) | 1.0.1 | Blocks selected tracking and activity-report endpoints. |
+## Setup on iPhone
 
-## Installation on iPhone or iPad
+You only need to do this once. Menu names can differ a little between iOS versions.
 
-1. Install a Safari userscript manager that supports `.user.js` files, such as Userscripts, if you do not already have one.
-2. In Safari, open this repository and choose **Code → Download ZIP**. Open the ZIP in the Files app to extract it.
-3. Copy the six `.user.js` files into the folder selected by your userscript manager. You can install only the scripts you want.
-4. Enable the extension in Safari settings, grant it permission for the websites where you want it to run, and reload YouTube.
+### 1. Install the Userscripts app
 
-### Updates
+Get **Userscripts** from the App Store and open it once. It's the app that runs these scripts in Safari, and opening it creates the folder they go in.
 
-All six scripts have an `@updateURL` line pointing to this repository. To update them in the Userscripts app, open its menu in Safari, tap the cloud icon and install any updates listed. The app compares version numbers, so each change needs a higher `@version`.
+### 2. Turn it on in Safari
 
-When updating by hand, replace older versions instead of running duplicates. The README and test suite do not need to be copied into the userscript folder.
+1. Go to **Settings > Apps > Safari > Extensions > Userscripts**. On older iOS versions it's **Settings > Safari > Extensions**.
+2. Turn on **Allow Extension**.
 
-**Privacy and permissions:** My Ad Block has a broad website match pattern because it also hides ad boxes outside YouTube. Limit the extension's site permissions to sites where you want it active. The other scripts target YouTube. No Trackers blocks selected endpoints, not all tracking.
+### 3. Add the scripts
 
-## Playback compatibility
+1. In Safari, open [this ZIP download](https://github.com/BzzKll/Safari-Userscripts/archive/refs/heads/main.zip).
+2. In the Files app, open **Downloads** and tap the ZIP. It turns into a normal folder.
+3. Copy the files ending in `.user.js` into **On My iPhone > Userscripts**. You can copy all of them or only the ones you want. Skip the README and the test file.
 
-Background Audio and Floating Video share a visibility controller while remaining independently installable. Mini Player explicitly signals deliberate pauses and closures, and My Ad Block marks temporary ad-related mutes so Background Audio does not undo them.
+### 4. Delete the YouTube app
 
-iOS may suspend background pages or deny automatic playback or unmuting. You may need to press Play on the lock screen manually. Smart App Banner behavior can also depend on Safari's timing. These scripts do not guarantee playback, ad blocking, privacy, or banner removal on every device or site version.
+If the app is installed, YouTube links and the sign-in page keep jumping to it instead of staying in Safari. Your subscriptions, playlists and history are tied to your Google account, so they'll still be there. Videos you downloaded in the app will be removed.
 
-## Tests
+### 5. Allow the scripts on YouTube
 
-With Node.js installed:
+1. In Safari, go to **m.youtube.com** and sign in.
+2. Tap the page menu button in the address bar, then **Userscripts**.
+3. When it asks for access, choose **Always Allow** for this website.
+4. Reload the page.
+5. If the "get the YouTube app" banner is at the top, tap the **X**.
 
-```sh
-for file in *.user.js; do node --check "$file"; done
-node test-suite.cjs
-```
+**To check that it worked:** the Shorts button should be gone from the bottom bar, and the Userscripts menu should list your scripts. New scripts may not run until you've opened that menu once.
 
-The tests simulate player and browser events, including lock-screen pauses, song transitions, ad muting, mini-player actions, independent script loading, and selected network filtering. They do not substitute for testing in real iPhone Safari or against live YouTube.
+### 6. Put YouTube on your Home Screen
 
-## Changes
+Don't use Safari's own **Add to Home Screen** with **Open as Web App** turned on. That opens YouTube outside of Safari, and the scripts won't run there.
 
-- Background Audio 1.2.1: added update link. No behavior changes.
-- No Shorts 1.1.1, My Ad Block 2.1.2, No Trackers 1.0.1, Mini Player 1.1.2, Floating Video 1.2.1: added update links. No behavior changes.
-- Background Audio 1.2.0 / Floating Video 1.2.0: shared visibility handling and bounded playback recovery.
-- Mini Player 1.1.1: explicit pause and close intent.
-- My Ad Block 2.1.1: coordinates temporary ad mute and restores each affected element.
-- No Shorts 1.1.0: added removal of the Apple Smart App Banner metadata.
+**If Safari is your default browser:** use **Share > Add to Home Screen** and turn **Open as Web App** off.
 
-Unofficial project, not affiliated with YouTube or Apple.
+**If you use a different default browser** (DuckDuckGo, Chrome and so on), make the icon with Apple's **Shortcuts** app, so it always opens in Safari:
+
+1. Open Shortcuts, tap **+**, and add the **Open URLs** action.
+2. Tap **Edit** if you don't see the steps, then set the URL to exactly this:
+
+   ```
+   x-safari-https://m.youtube.com
+   ```
+
+3. Press play to test it. YouTube should open in Safari without asking for a URL. If it asks for one, or says "No URL Specified," the address didn't save. Go back to **Edit** and paste it into the Open URLs step.
+4. Rename it YouTube, then use the menu next to its name to add it to your Home Screen.
+
+The `x-safari-` part makes the link open in Safari whatever your default browser is. Apple doesn't document it, so it could stop working in a future iOS version.
+
+## Using it
+
+- **Mini player:** swipe down on a video to shrink it and keep browsing. Tap it to go back to full size. Tap **✕** or swipe it down to close it.
+- **Floating window, full screen:** swipe up to your Home Screen while a video is full screen, and it floats.
+- **Floating window, not full screen:** tap the round button on the left side of the video first, then leave Safari. iOS only floats a web video on its own when it's full screen.
+- **If videos never float:** turn on **Settings > General > Picture in Picture > Start PiP Automatically**.
+
+## Updates
+
+1. In Safari, open the Userscripts menu.
+2. Tap the **cloud icon**.
+3. Install any updates it lists.
+
+If you'd rather update by hand, download the ZIP again and choose **Replace** when you copy the files over.
+
+## If something isn't working
+
+| Problem | Try this |
+| --- | --- |
+| Nothing changed on YouTube | Check that the scripts are in the Userscripts folder, end in `.user.js`, and are listed and switched on in the Userscripts menu. Then reload. |
+| The Home Screen icon opens without the scripts | It was saved as a web app, or it's opening another browser. Redo step 6. |
+| YouTube keeps opening the app | Delete the YouTube app. |
+| A script seems to run twice | You have two copies. Look for names with a number added, or both `no-shorts.user.js` and `No Shorts.user.js`, and delete one. The green **Tap to re-install** bar can cause this if you installed from the ZIP. |
+| YouTube is acting strange | Turn the scripts off one at a time in the Userscripts menu to find the cause. |
+| An ad or a Short got through | YouTube probably changed something. Check for updates. |
+
+## Good to know
+
+- **Permissions:** My Ad Block can also hide ad boxes on other websites, but only on sites where you allow Userscripts. The other scripts only run on YouTube.
+- **No guarantees:** YouTube and iOS change often, so any of these can stop working until they're updated.
+- **Privacy:** No Trackers doesn't block everything. If you're signed in, Google still knows what you search for and watch.
+
+Unofficial project, not affiliated with YouTube or Apple. Blocking ads goes against YouTube's terms, so use these at your own risk.
