@@ -9,8 +9,8 @@ function setup(order=files) {
   const tasks=[], registry=new Map(), log=[];
   const listeners = new Map();
   function on(target, name, callback) {const k=target+':'+name; if(!listeners.has(k))listeners.set(k,[]);listeners.get(k).push(callback);}
-  function emit(name, target, scope='window') {
-    const e={type:name,target,stopped:false,stopImmediatePropagation(){this.stopped=true},stopPropagation(){},preventDefault(){}};
+  function emit(name, target, scope='window', fields={}) {
+    const e={type:name,target,stopped:false,stopImmediatePropagation(){this.stopped=true},stopPropagation(){},preventDefault(){},...fields};
     for(const cb of listeners.get(scope+':'+name)||[]) {cb(e);if(e.stopped)break;}
     return e;
   }
@@ -26,6 +26,7 @@ function setup(order=files) {
     remove(){this.isConnected=false;}
     addEventListener(n,fn){(this.listeners[n]??=[]).push(fn)}
     click(){for(const fn of this.listeners.click||[])fn({target:this,stopPropagation(){},preventDefault(){}})}
+    dispatchEvent(e){emit(e.type,this,'document');}
     closest(){return null;}
     contains(el){return this===el||this.children.some(x=>x.contains(el));}
     querySelector(){return null;}
@@ -42,13 +43,19 @@ function setup(order=files) {
   movie.getPlayerResponse=()=>({microformat:{playerMicroformatRenderer:{category:'Music'}},videoDetails:{musicVideoType:'official'}});
   movie.querySelector=s=>s==='video'?main:null;
   main=new Video();
+  const preview=new Video(), previewPlayer=new Element();
+  previewPlayer.querySelector=s=>s==='video'?preview:null;
+  const feedHead=new Element('head');
+  const feedDoc={head:feedHead, addEventListener(){}, getElementById(){return null;}, importNode(node){return new Element(node.tag)}, querySelectorAll(s){return s==='video'?[preview]:[];}};
+  let previewAd=false;
   class Doc {
     get hidden(){return hidden}
     get visibilityState(){return hidden?'hidden':'visible'}
     get webkitHidden(){return hidden}
     get webkitVisibilityState(){return hidden?'hidden':'visible'}
     querySelector(s){
-      if(s==='.html5-video-player.ad-showing')return ad?movie:null;
+      if(s==='.html5-video-player.ad-showing')return previewAd?previewPlayer:ad?movie:null;
+      if(s==='#player-container-id .html5-video-player.ad-showing, #movie_player.html5-video-player.ad-showing')return ad?movie:null;
       if(s==='#player-container-id #movie_player')return movie;
       if(s==='#player-container-id')return container;
       if(s.includes('video'))return main;
@@ -56,7 +63,11 @@ function setup(order=files) {
     }
     querySelectorAll(s){return s.includes('ytm-pivot-bar-item-renderer')?[short]:[];}
     getElementById(id){return registry.get(id)||null;}
-    createElement(tag){return new Element(tag)}
+    createElement(tag){
+      const el=new Element(tag);
+      if(tag==='iframe'){el.contentDocument=feedDoc;el.contentWindow={location:new URL('https://m.youtube.com/')};}
+      return el;
+    }
     createElementNS(ns,tag){return new Element(tag)}
     addEventListener(n,fn){on('document',n,fn)}
     dispatchEvent(e){emit(e.type,this,'document')}
@@ -75,7 +86,7 @@ function setup(order=files) {
   for(const n of order)vm.runInContext(src[n],ctx,{filename:n});
   emit('DOMContentLoaded',document,'document');
   const advance=(ms)=>{const end=time+ms;for(;;){tasks.sort((a,b)=>a.when-b.when);if(!tasks.length||tasks[0].when>end)break;const t=tasks.shift();time=t.when;t.cb();if(t.repeat){t.when+=t.delay;tasks.push(t)}}time=end;};
-  return {document,window,root,short,ctx,advance,emit,video:()=>main,newVideo:()=>{main=new Video();return main},ad:s=>{ad=s},hide:s=>{hidden=s;emit('visibilitychange',document);emit('webkitvisibilitychange',document)},nativeHidden:()=>Doc.prototype.__lookupGetter__('hidden').call(document)};
+  return {document,window,root,short,ctx,advance,emit,location,preview,container,previewAd:s=>{previewAd=s},video:()=>main,newVideo:()=>{main=new Video();return main},ad:s=>{ad=s},hide:s=>{hidden=s;emit('visibilitychange',document);emit('webkitvisibilitychange',document)},nativeHidden:()=>Doc.prototype.__lookupGetter__('hidden').call(document)};
 }
 let passed=0;
 async function test(label,fn){await fn();console.log('PASS '+label);passed++}
@@ -141,5 +152,38 @@ await test('background only does not resume already-paused content',()=>{
 await test('foreground return cancels pending lock retry',()=>{
  const h=setup(),v=h.video();v.play();h.hide(true);v.pause();h.hide(false);h.advance(1000);assert.equal(v.playCalls,1);
 });
+await test('native homepage preview retains sound and mute control despite stale ad flag',()=>{
+ const h=setup(),v=h.preview;h.location.pathname='/';h.previewAd(true);
+ v.play();h.advance(1000);assert.equal(v.paused,false);assert.equal(v.muted,false);assert.equal(v.currentTime,1);
+ v.muted=true;h.advance(500);assert.equal(v.muted,true);
+ v.muted=false;h.advance(500);assert.equal(v.muted,false);assert.equal(v.currentTime,1);
+});
+await test('watch ads still skip while a feed preview is also present; navigation restores mute',()=>{
+ const h=setup(),v=h.video(),p=h.preview;
+ h.ad(true);h.previewAd(true);h.advance(200);
+ assert.equal(v.muted,true);assert.equal(v.currentTime,99.9);assert.equal(p.muted,false);assert.equal(p.currentTime,1);
+ h.location.pathname='/';h.advance(200);assert.equal(v.muted,false);assert.equal(v.hasAttribute('data-yt-suite-ad-muted'),false);
+});
+await test('closing mini player releases temporary preview mute and restores native controls',()=>{
+ const h=setup(),v=h.video(),p=h.preview;v.play();
+ h.emit('touchstart',h.container,'document',{touches:[{clientX:10,clientY:20}]});
+ h.emit('touchmove',h.container,'document',{touches:[{clientX:10,clientY:150}]});
+ h.emit('touchend',h.container,'document');
+ assert.equal(h.root.getAttribute('data-mini'),'on');
+ p.play();h.advance(250);assert.equal(p.muted,true);
+ h.document.getElementById('mini-cover').children[1].click();
+ assert.equal(v.paused,true);assert.equal(p.muted,false);
+ p.muted=true;h.advance(1000);assert.equal(p.muted,true);
+ p.muted=false;h.advance(1000);assert.equal(p.muted,false);assert.equal(p.paused,false);
+});
+await test('closing mini player does not unmute a previously muted preview',()=>{
+ const h=setup(),p=h.preview;p.muted=true;
+ h.emit('touchstart',h.container,'document',{touches:[{clientX:10,clientY:20}]});
+ h.emit('touchmove',h.container,'document',{touches:[{clientX:10,clientY:150}]});
+ h.emit('touchend',h.container,'document');h.advance(250);
+ h.document.getElementById('mini-cover').children[1].click();h.advance(500);
+ assert.equal(p.muted,true);
+});
 console.log(passed+' simulated checks passed.');
 })().catch(e=>{console.error(e);process.exitCode=1;});
+

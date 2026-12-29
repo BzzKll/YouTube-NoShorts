@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Mini Player
 // @description  Swipe down on a YouTube video to shrink it and keep watching while you browse.
-// @version      1.1.3
+// @version      1.1.4
 // @updateURL    https://raw.githubusercontent.com/BzzKll/YouTube-NoShorts/main/mini-player.user.js
 // @match        https://m.youtube.com/*
 // @run-at       document-end
@@ -118,6 +118,7 @@
     document.dispatchEvent(new Event('yt-suite-user-pause'));
     const v = video();
     if (v) v.pause();
+    releaseFeedMute();
   }
 
   // ---- The feed ----------------------------------------------------------
@@ -129,9 +130,21 @@
     }
   };
 
+  // Own only the temporary mute that keeps a minimized video audible.
+  // Once the mini player is closed, the visible feed is normal browsing again.
+  const feedMute = new Map();
+  function releaseFeedMute(keep = []) {
+    for (const [v, prior] of feedMute) {
+      if (keep.includes(v)) continue;
+      if (v.muted !== prior) v.muted = prior;
+      feedMute.delete(v);
+    }
+  }
+
   function quietFeed() {
     const doc = feedPage();
     if (doc) doc.querySelectorAll('video').forEach((v) => v.pause());
+    releaseFeedMute();
   }
 
   // Turns a link into a normal video link, or null if it isn't a video
@@ -188,11 +201,18 @@
         if (tab.textContent.trim() === 'Shorts') tab.setAttribute('data-no-shorts-hidden', '');
       });
     }
-    // Previews in the feed shouldn't talk over your video
-    doc.querySelectorAll('video').forEach((v) => { v.muted = true; });
+    // Suppress previews only while the mini player is actually visible.
+    // Do not keep resetting the feed's native volume button after closing it.
+    const previews = mode() === 'on' ? Array.from(doc.querySelectorAll('video')) : [];
+    releaseFeedMute(previews);
+    for (const v of previews) {
+      if (!feedMute.has(v)) feedMute.set(v, v.muted);
+      if (!v.muted) v.muted = true;
+    }
     // In case the feed opened a video by itself
     const link = videoLink(feed.contentWindow.location.href);
     if (link) {
+      quietFeed();
       feed.remove();
       feed = null;
       openVideo(link);
@@ -305,3 +325,4 @@
   document.addEventListener('touchend', finish, { capture: true, passive: false });
   document.addEventListener('touchcancel', finish, { capture: true, passive: false });
 })();
+

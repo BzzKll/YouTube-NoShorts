@@ -9,9 +9,9 @@ Install only No Shorts if you want a less distracting YouTube experience, or com
 | Script | What it does | Version | Individual file |
 | --- | --- | --- | --- |
 | [No Shorts](no-shorts.user.js) | Hides Shorts, opens Shorts links in the normal player, and tries to remove the "get the app" banner. | 1.1.2 | [Download](https://raw.githubusercontent.com/BzzKll/YouTube-NoShorts/main/no-shorts.user.js) |
-| [My Ad Block](my-ad-block.user.js) | Attempts to remove video ads, ad boxes, Playables and community posts. | 2.1.3 | [Download](https://raw.githubusercontent.com/BzzKll/YouTube-NoShorts/main/my-ad-block.user.js) |
+| [My Ad Block](my-ad-block.user.js) | Attempts to remove video ads, ad boxes, Playables and community posts. | 2.1.4 | [Download](https://raw.githubusercontent.com/BzzKll/YouTube-NoShorts/main/my-ad-block.user.js) |
 | [No Trackers](no-trackers.user.js) | Blocks many of YouTube's ad trackers and activity logs. Your watch history still works. | 1.0.2 | [Download](https://raw.githubusercontent.com/BzzKll/YouTube-NoShorts/main/no-trackers.user.js) |
-| [Mini Player](mini-player.user.js) | Swipe down to shrink a video and keep browsing YouTube. | 1.1.3 | [Download](https://raw.githubusercontent.com/BzzKll/YouTube-NoShorts/main/mini-player.user.js) |
+| [Mini Player](mini-player.user.js) | Swipe down to shrink a video and keep browsing YouTube. | 1.1.4 | [Download](https://raw.githubusercontent.com/BzzKll/YouTube-NoShorts/main/mini-player.user.js) |
 | [Floating Video](floating-video.user.js) | Keeps a video playing in a floating window when you leave Safari. Includes music videos. | 1.2.2 | [Download](https://raw.githubusercontent.com/BzzKll/YouTube-NoShorts/main/floating-video.user.js) |
 | [Background Audio](background-audio.user.js) | Attempts to keep audio playing even when your iPhone screen is turned off. | 1.2.2 | [Download](https://raw.githubusercontent.com/BzzKll/YouTube-NoShorts/main/background-audio.user.js) |
 
@@ -109,7 +109,7 @@ If you'd rather update by hand, download the ZIP again and choose **Replace** wh
 
 ## Testing and compatibility
 
-All six scripts pass JavaScript syntax checks and the repository includes a 17-case simulated compatibility test suite. To run it locally with Node.js:
+All six scripts pass JavaScript syntax checks and the repository includes a 21-case simulated compatibility test suite. To run it locally with Node.js:
 
 ```sh
 for file in *.user.js; do node --check "$file"; done
@@ -125,3 +125,4 @@ These simulations are not live Safari tests. Background audio, picture-in-pictur
 - **Privacy:** No Trackers doesn't block everything. If you're signed in, Google still knows what you search for and watch.
 
 Unofficial project, not affiliated with YouTube or Apple. Blocking ads goes against YouTube's terms, so use these at your own risk.
+

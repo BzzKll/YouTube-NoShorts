@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         My Ad Block
 // @description  Removes YouTube video ads and hides ad boxes on the sites you allow. Also hides YouTube Playables and community posts.
-// @version      2.1.3
+// @version      2.1.4
 // @updateURL    https://raw.githubusercontent.com/BzzKll/YouTube-NoShorts/main/my-ad-block.user.js
 // @match        *://*/*
 // @run-at       document-start
@@ -83,7 +83,7 @@
   const HIDE_ROWS_TITLED = ['YouTube Playables'];
 
   // YouTube adds this class to its player while an ad is playing
-  const AD_PLAYING = '.html5-video-player.ad-showing';
+  const AD_PLAYING = '#player-container-id .html5-video-player.ad-showing, #movie_player.html5-video-player.ad-showing';
 
   // The labels YouTube uses for ads in the info it sends with each video
   const AD_INFO = ['adPlacements', 'adSlots', 'playerAds', 'adBreakHeartbeatParams'];
@@ -196,7 +196,9 @@
   }
 
   function skipAds() {
-    const player = document.querySelector(AD_PLAYING);
+    // Feed previews use their own player and mute control. Never touch them.
+    const watchPage = location.pathname === '/watch' || /^\/(live|embed)\//.test(location.pathname);
+    const player = watchPage ? document.querySelector(AD_PLAYING) : null;
     const video = player && player.querySelector('video');
     // Restore old video elements as well as the normal ad-to-content handoff.
     for (const [old, settings] of saved) {
@@ -235,3 +237,4 @@
   document.addEventListener('DOMContentLoaded', hideRows);
   setInterval(hideRows, 500);
 })();
+
