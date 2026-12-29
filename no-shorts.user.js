@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         No Shorts
 // @description  Hides YouTube Shorts and opens any Shorts link in the normal player. Also removes the app banner.
-// @version      1.1.1
-// @updateURL    https://raw.githubusercontent.com/BzzKll/Safari-Userscripts/main/no-shorts.user.js
+// @version      1.1.2
+// @updateURL    https://raw.githubusercontent.com/BzzKll/YouTube-NoShorts/main/no-shorts.user.js
 // @match        https://www.youtube.com/*
 // @match        https://m.youtube.com/*
 // @run-at       document-start

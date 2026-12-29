@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         No Trackers
 // @description  Stops YouTube's page from sending ad tracking and activity logs.
-// @version      1.0.1
-// @updateURL    https://raw.githubusercontent.com/BzzKll/Safari-Userscripts/main/no-trackers.user.js
+// @version      1.0.2
+// @updateURL    https://raw.githubusercontent.com/BzzKll/YouTube-NoShorts/main/no-trackers.user.js
 // @match        https://www.youtube.com/*
 // @match        https://m.youtube.com/*
 // @run-at       document-start

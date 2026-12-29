@@ -1,17 +1,30 @@
 # YouTube-NoShorts
 
-Using a free Safari extension called Userscripts, you can make YouTube behave more like its native app, with features such as floating videos and a mini player, while also enjoying ad-free viewing and background audio playback with your screen off—features typically associated with YouTube Premium.
+Remove YouTube Shorts from your iPhone without giving up regular YouTube videos. Using a free Safari extension called [Userscripts](https://apps.apple.com/app/userscripts/id1463298887), you can hide Shorts and make YouTube in Safari behave more like its native app, including a mini player and floating videos, with optional ad blocking and background audio playback.
 
-| Script | What it does |
-| --- | --- |
-| [No Shorts](no-shorts.user.js) | Hides Shorts, opens Shorts links in the normal player, and tries to remove the "get the app" banner. |
-| [My Ad Block](my-ad-block.user.js) | Removes video ads, ad boxes, Playables and community posts. |
-| [No Trackers](no-trackers.user.js) | Blocks many of YouTube's ad trackers and activity logs. Your watch history still works. |
-| [Mini Player](mini-player.user.js) | Swipe down to shrink a video and keep browsing YouTube. |
-| [Floating Video](floating-video.user.js) | Keeps a video playing in a floating window when you leave Safari. Includes music videos. |
-| [Background Audio](background-audio.user.js) | Can keep videos playing even when your iphone screen is turned off. |
+Install only No Shorts if you want a less distracting YouTube experience, or combine it with the other five independent scripts for more features.
 
-## Setup on iPhone
+[Download all six scripts (ZIP)](https://github.com/BzzKll/YouTube-NoShorts/archive/refs/heads/main.zip) · [Get No Shorts only](https://raw.githubusercontent.com/BzzKll/YouTube-NoShorts/main/no-shorts.user.js)
+
+| Script | What it does | Version | Individual file |
+| --- | --- | --- | --- |
+| [No Shorts](no-shorts.user.js) | Hides Shorts, opens Shorts links in the normal player, and tries to remove the "get the app" banner. | 1.1.2 | [Download](https://raw.githubusercontent.com/BzzKll/YouTube-NoShorts/main/no-shorts.user.js) |
+| [My Ad Block](my-ad-block.user.js) | Attempts to remove video ads, ad boxes, Playables and community posts. | 2.1.3 | [Download](https://raw.githubusercontent.com/BzzKll/YouTube-NoShorts/main/my-ad-block.user.js) |
+| [No Trackers](no-trackers.user.js) | Blocks many of YouTube's ad trackers and activity logs. Your watch history still works. | 1.0.2 | [Download](https://raw.githubusercontent.com/BzzKll/YouTube-NoShorts/main/no-trackers.user.js) |
+| [Mini Player](mini-player.user.js) | Swipe down to shrink a video and keep browsing YouTube. | 1.1.3 | [Download](https://raw.githubusercontent.com/BzzKll/YouTube-NoShorts/main/mini-player.user.js) |
+| [Floating Video](floating-video.user.js) | Keeps a video playing in a floating window when you leave Safari. Includes music videos. | 1.2.2 | [Download](https://raw.githubusercontent.com/BzzKll/YouTube-NoShorts/main/floating-video.user.js) |
+| [Background Audio](background-audio.user.js) | Attempts to keep audio playing even when your iPhone screen is turned off. | 1.2.2 | [Download](https://raw.githubusercontent.com/BzzKll/YouTube-NoShorts/main/background-audio.user.js) |
+
+## Quick start
+
+1. Get the free [Userscripts app](https://apps.apple.com/app/userscripts/id1463298887) and enable the extension in Safari settings.
+2. Download [No Shorts](https://raw.githubusercontent.com/BzzKll/YouTube-NoShorts/main/no-shorts.user.js) or the [complete ZIP](https://github.com/BzzKll/YouTube-NoShorts/archive/refs/heads/main.zip).
+3. Save the `.user.js` files to your Userscripts folder in Files, then open [YouTube in Safari](https://m.youtube.com/).
+4. Allow Userscripts on YouTube and reload the page.
+
+If an individual file opens as source text instead of downloading, use the ZIP method below. You can keep the YouTube app installed and skip the Home Screen shortcut. For more detail, follow the full setup below.
+
+## Detailed setup on iPhone
 
 You only need to do this once. Menu names can differ a little between iOS versions.
 
@@ -26,15 +39,11 @@ Get **Userscripts** from the App Store and open it once. It's the app that runs 
 
 ### 3. Add the scripts
 
-1. In Safari, open [this ZIP download](https://github.com/BzzKll/Safari-Userscripts/archive/refs/heads/main.zip).
+1. In Safari, open [this ZIP download](https://github.com/BzzKll/YouTube-NoShorts/archive/refs/heads/main.zip).
 2. In the Files app, open **Downloads** and tap the ZIP. It turns into a normal folder.
 3. Copy the files ending in `.user.js` into **On My iPhone > Userscripts**. You can copy all of them or only the ones you want. Skip the README and the test file.
 
-### 4. Delete the YouTube app
-
-If the app is installed, YouTube links and the sign-in page keep jumping to it instead of staying in Safari. Your subscriptions, playlists and history are tied to your Google account, so they'll still be there. Videos you downloaded in the app will be removed.
-
-### 5. Allow the scripts on YouTube
+### 4. Allow the scripts on YouTube
 
 1. In Safari, go to **m.youtube.com** and sign in.
 2. Tap the page menu button in the address bar, then **Userscripts**.
@@ -44,7 +53,13 @@ If the app is installed, YouTube links and the sign-in page keep jumping to it i
 
 **To check that it worked:** the Shorts button should be gone from the bottom bar, and the Userscripts menu should list your scripts. New scripts may not run until you've opened that menu once.
 
-### 6. Put YouTube on your Home Screen
+## Optional setup
+
+### Keep YouTube links in Safari
+
+If YouTube links keep jumping to the native app, try continuing in Safari instead. If you prefer to use Safari exclusively, you can optionally delete the YouTube app. Your Google account still retains subscriptions, playlists and history; offline videos downloaded in the app will be removed.
+
+### Put YouTube on your Home Screen
 
 Don't use Safari's own **Add to Home Screen** with **Open as Web App** turned on. That opens YouTube outside of Safari, and the scripts won't run there.
 
@@ -77,18 +92,29 @@ The `x-safari-` part makes the link open in Safari whatever your default browser
 2. Tap the **cloud icon**.
 3. Install any updates it lists.
 
-If you'd rather update by hand, download the ZIP again and choose **Replace** when you copy the files over.
+If you'd rather update by hand, download the ZIP again and choose **Replace** when you copy the files over. If your installed scripts still point to the old repository name (`Safari-Userscripts`), replace them once with the latest versions using the links above. All six scripts now point to `YouTube-NoShorts` for update checks.
 
 ## If something isn't working
 
 | Problem | Try this |
 | --- | --- |
 | Nothing changed on YouTube | Check that the scripts are in the Userscripts folder, end in `.user.js`, and are listed and switched on in the Userscripts menu. Then reload. |
-| The Home Screen icon opens without the scripts | It was saved as a web app, or it's opening another browser. Redo step 6. |
-| YouTube keeps opening the app | Delete the YouTube app. |
+| The Home Screen icon opens without the scripts | It was saved as a web app, or it's opening another browser. See the optional Home Screen instructions. |
+| YouTube keeps opening the app | Continue in Safari or see the optional instructions above. |
 | A script seems to run twice | You have two copies. Look for names with a number added, or both `no-shorts.user.js` and `No Shorts.user.js`, and delete one. The green **Tap to re-install** bar can cause this if you installed from the ZIP. |
 | YouTube is acting strange | Turn the scripts off one at a time in the Userscripts menu to find the cause. |
 | An ad or a Short got through | YouTube probably changed something. Check for updates. |
+
+## Testing and compatibility
+
+All six scripts pass JavaScript syntax checks and the repository includes a 17-case simulated compatibility test suite. To run it locally with Node.js:
+
+```sh
+for file in *.user.js; do node --check "$file"; done
+node test-suite.cjs
+```
+
+These simulations are not live Safari tests. Background audio, picture-in-picture, ad filtering, and banner removal may vary by iOS version and YouTube changes. If reporting a bug, include your iOS version, script version and whether other scripts are enabled.
 
 ## Good to know
 
