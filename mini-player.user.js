@@ -1,17 +1,26 @@
 // ==UserScript==
 // @name         Mini Player
 // @description  Swipe down on a YouTube video to shrink it and keep watching while you browse.
-// @version      1.3.1
+// @version      1.4.0
 // @updateURL    https://raw.githubusercontent.com/BzzKll/YouTube-NoShorts/main/mini-player.user.js
 // @match        https://m.youtube.com/*
-// @run-at       document-end
+// @run-at       document-start
 // @inject-into  content
 // @grant        none
 // @noframes
 // ==/UserScript==
 
-(function () {
+(function startMiniPlayer() {
   'use strict';
+  if (!document.documentElement) {
+    const ready = new MutationObserver(() => {
+      if (!document.documentElement) return;
+      ready.disconnect();
+      startMiniPlayer();
+    });
+    ready.observe(document, { childList: true });
+    return;
+  }
 
   // ======================= THINGS YOU CAN CHANGE =========================
   const SIZE = 0.5;            // mini player size: 0.5 is half the screen width
@@ -145,13 +154,21 @@
     document.addEventListener(name, (event) => mutePreview(event.target), true);
   }
 
-  function setWatchAddress(url) {
-    if (location.href === url) return;
-    try {
-      window.history.replaceState(url === watch.home ? watch.state : null, '', url);
-    } catch (_) {
-      if (url === watch.home) location.replace(url);
+  // Some mobile layouts scroll a container inside the document. Keep its
+  // position as well as the window offset, including after a second expand.
+  function rememberPosition(target) {
+    const offsets = [];
+    for (let el = target; el && el !== document.documentElement; el = el.parentElement) {
+      if (el.scrollTop > 0 && el.scrollHeight > el.clientHeight) offsets.push([el, el.scrollTop]);
     }
+    return { y: window.scrollY, offsets };
+  }
+
+  function restorePosition(current) {
+    if (location.href !== current.home) return;
+    const { y, offsets } = current.position;
+    for (const [el, top] of offsets) if (el.isConnected && el.scrollTop !== top) el.scrollTop = top;
+    if (window.scrollY !== y) window.scrollTo(0, y);
   }
 
   function dismissWatch(restore = true) {
@@ -159,18 +176,19 @@
     const current = watch;
     // Removing a focused frame can scroll its parent. Keep the position the
     // user reached while browsing with the player in the corner.
-    const y = page.getAttribute('data-mini-watch') === 'full' ? current.homeY : window.scrollY;
+    if (page.getAttribute('data-mini-watch') === 'small') {
+      current.position = rememberPosition(current.source);
+    }
     clearTimeout(current.timeout);
     current.resize?.disconnect();
     watchDoc()?.dispatchEvent(new Event('yt-suite-user-pause'));
     video()?.pause();
-    if (restore && location.pathname === '/watch') setWatchAddress(current.home);
     watch = null;
     current.shell.remove();
     page.removeAttribute('data-mini-watch');
     setMode(null);
     releaseFeedMute();
-    if (location.href === current.home) window.scrollTo(0, y);
+    if (restore) restorePosition(current);
   }
 
   function bindWatch(current) {
@@ -180,9 +198,9 @@
       // A blocked or redirected watch frame must not leave a blank overlay.
       const next = doc?.location.href;
       const local = doc?.location.origin === location.origin;
+      if (!doc || !local || next === 'about:blank') return fallbackWatch(current.href);
       dismissWatch();
-      if (!doc || next === 'about:blank') location.assign(current.href);
-      else if (local && next !== current.home) location.assign(next);
+      if (next !== current.home) location.assign(next);
       return;
     }
     clearTimeout(current.timeout);
@@ -192,8 +210,7 @@
       current.timeout = setTimeout(() => {
         if (watch !== current || watchDoc() !== doc || player() || !watchUrl()) return;
         const target = watchUrl();
-        dismissWatch();
-        location.assign(target);
+        fallbackWatch(target);
       }, 12000);
     }
     const css = doc.createElement('style');
@@ -209,8 +226,6 @@
     const sync = () => {
       if (current !== watch || doc !== watchDoc()) return;
       if (doc.location.pathname === '/') { dismissWatch(); return; }
-      const url = watchUrl();
-      if (url && mode() !== 'on') setWatchAddress(url);
       if (mode() === 'on') {
         doc.documentElement.setAttribute('data-watch-small', '');
         sizeWatch();
@@ -223,7 +238,7 @@
     sync();
   }
 
-  function openFromHome(href) {
+  function openFromHome(href, source) {
     if (watch) dismissWatch();
     // A previous direct link can still have a hidden fallback feed.
     if (feed) {
@@ -242,7 +257,7 @@
     frame.setAttribute('allow', 'autoplay; fullscreen; picture-in-picture');
     frame.setAttribute('allowfullscreen', '');
     const current = watch = {
-      shell, frame, href, home: location.href, state: window.history.state, homeY: window.scrollY,
+      shell, frame, href, source, home: location.href, position: rememberPosition(source),
     };
     document.dispatchEvent(new Event('yt-suite-user-pause'));
     document.querySelectorAll('video').forEach(mutePreview);
@@ -250,11 +265,11 @@
     frame.addEventListener('load', () => bindWatch(current));
     current.timeout = setTimeout(() => {
       if (current !== watch) return;
-      dismissWatch();
-      location.assign(href);
+      fallbackWatch(href);
     }, 15000);
-    // Keep the selected URL available for sharing and the Back button.
-    try { window.history.pushState(null, '', href); } catch (_) {}
+    // Keep Home's pathname stable. A watch URL on the parent can trigger
+    // a second route change when the user minimizes the child.
+    try { window.history.pushState(window.history.state, '', location.href); } catch (_) {}
     frame.src = href;
     shell.appendChild(frame);
     page.appendChild(shell);
@@ -262,28 +277,221 @@
 
   window.addEventListener('popstate', () => { if (watch) dismissWatch(false); }, true);
   window.addEventListener('resize', sizeWatch);
-  window.addEventListener('click', (event) => {
-    if (location.pathname !== '/' || mode() === 'closed' || event.defaultPrevented || event.button > 0 ||
-        event.ctrlKey || event.metaKey || event.altKey || event.shiftKey ||
-        event.target?.closest?.('button, input, [contenteditable="true"]')) return;
-    const target = event.target;
-    const control = target?.closest?.('[role="button"]');
-    let link = target?.closest?.('a[href]');
-    if (control && (!link || link !== control && link.contains(control))) return;
-    // Some mobile cards put the thumbnail link beside the title/preview.
-    if (!link) {
-      const card = target?.closest?.('ytm-video-with-context-renderer, ytm-rich-item-renderer, yt-lockup-view-model');
-      if (!card || !target.closest('video, .media-item-thumbnail-container, .media-item-headline, h3')) return;
-      link = card.querySelector('a[href*="/watch?"]');
+  const CARD = 'ytm-video-with-context-renderer, ytm-rich-item-renderer, yt-lockup-view-model, ytm-compact-video-renderer, ytm-video-renderer, ytm-media-item';
+  const CONTROLS = 'button, input, textarea, select, [contenteditable="true"], [aria-haspopup], [role="menuitem"], ytm-menu-renderer, ytm-toggle-button-renderer, .ytp-chrome-controls, .icon-button, .badge-shape-wiz';
+  function onHome() {
+    return (location.pathname === '/' || location.pathname === '/feed/home') &&
+      mode() !== 'closed' && (!watch || mode() === 'on');
+  }
+
+  function watchLink(href) {
+    try {
+      const url = new URL(href, location.href);
+      if (url.origin === 'https://www.youtube.com' && location.hostname === 'm.youtube.com') url.hostname = location.hostname;
+      if (url.origin === location.origin && url.pathname === '/watch' && url.searchParams.get('v')) return url.href;
+    } catch (_) {}
+    return null;
+  }
+
+  // Mobile previews, titles and thumbnails can be siblings of the link.
+  // Accept a card tap only if there is one unambiguous video destination.
+  function destination(event) {
+    const target = event.composedPath?.()[0] || event.target;
+    if (!target?.closest || target.closest(CONTROLS)) return null;
+    const link = target.closest('a[href]');
+    if (link) {
+      if ((link.target && link.target !== '_self') || link.hasAttribute('download')) return null;
+      const href = watchLink(link.href);
+      const control = target.closest('[role="button"]');
+      if (control && control !== link && link.contains(control) && control.hasAttribute('aria-label')) return null;
+      return href && { href, source: link };
     }
-    if (!link || (link.target && link.target !== '_self') || link.hasAttribute('download')) return;
-    const url = new URL(link.href, location.href);
-    if (url.origin === 'https://www.youtube.com' && location.hostname === 'm.youtube.com') url.hostname = location.hostname;
-    if (url.origin !== location.origin || url.pathname !== '/watch' || !url.searchParams.get('v')) return;
+    const card = target.closest(CARD);
+    if (!card) return null;
+    const control = target.closest('[role="button"]');
+    if (control && control !== card && control.matches('[aria-pressed], [aria-label], [aria-expanded]') &&
+        !control.querySelector('a[href*="/watch?"], img, video')) return null;
+    let href;
+    for (const a of card.querySelectorAll('a[href*="/watch?"]')) {
+      const candidate = watchLink(a.href);
+      if (!candidate) continue;
+      if (href && new URL(href).searchParams.get('v') !== new URL(candidate).searchParams.get('v')) return null;
+      href = candidate;
+    }
+    return href && { href, source: card };
+  }
+
+  function select(event, choice) {
     event.preventDefault();
     event.stopImmediatePropagation();
-    openFromHome(url.href);
+    openFromHome(choice.href, choice.source);
+  }
+
+  // Catch taps before YouTube's touchend navigation. Do not steal a scroll,
+  // long press, multi-touch gesture, menu, or a thumbnail's audio button.
+  let tap = null;
+  window.addEventListener('touchstart', (event) => {
+    tap = null;
+    if (!onHome() || event.touches.length !== 1) return;
+    const choice = destination(event);
+    if (!choice) return;
+    const t = event.touches[0];
+    tap = { choice, x: t.clientX, y: t.clientY, id: t.identifier, time: Date.now() };
+  }, { capture: true, passive: true });
+  function moved(t) {
+    return !t || t.identifier !== tap.id || Math.hypot(t.clientX - tap.x, t.clientY - tap.y) > 10;
+  }
+  window.addEventListener('touchmove', (event) => {
+    if (tap && (event.touches.length !== 1 || moved(event.touches[0]))) tap = null;
+  }, { capture: true, passive: true });
+  window.addEventListener('touchcancel', () => { tap = null; }, true);
+  window.addEventListener('touchend', (event) => {
+    const valid = tap && onHome() && !event.defaultPrevented && !event.touches.length &&
+      Date.now() - tap.time < 500 && !moved(event.changedTouches?.[0]);
+    const choice = tap?.choice;
+    tap = null;
+    if (valid && choice.source.isConnected) select(event, choice);
+  }, { capture: true, passive: false });
+  window.addEventListener('click', (event) => {
+    if (!onHome() || event.defaultPrevented || event.button > 0 ||
+        event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
+    const choice = destination(event);
+    if (choice) select(event, choice);
   }, true);
+
+  // If a frame is blocked, a top-level watch page is the only playable
+  // route. Pass a bounded list of visible recommendation cards to that
+  // page once. Never save page HTML, cookies, tracking URLs or player data.
+  const cacheKey = 'yt-suite:mini-home:v1';
+  function videoId(href) {
+    const url = watchLink(href);
+    return url && new URL(url).searchParams.get('v');
+  }
+
+  function readHome() {
+    try {
+      const text = window.sessionStorage.getItem(cacheKey);
+      if (!text) return null;
+      window.sessionStorage.removeItem(cacheKey);
+      if (location.pathname !== '/watch' || text.length > 120000) return null;
+      const data = JSON.parse(text);
+      if (data.forVideo !== videoId(location.href) || !(data.until > Date.now()) ||
+          !Array.isArray(data.cards) || !data.cards.length || data.cards.length > 160 ||
+          !data.cards.every(c => /^[\w-]{1,64}$/.test(c.id) && typeof c.title === 'string')) return null;
+      return data;
+    } catch (_) { return null; }
+  }
+  let savedHome = readHome();
+
+  function saveHome(data, href) {
+    try {
+      if (!data?.cards.length) return;
+      window.sessionStorage.setItem(cacheKey, JSON.stringify({
+        ...data, forVideo: videoId(href), until: Date.now() + 90000,
+      }));
+    } catch (_) {}
+  }
+
+  function captureHome(doc = document) {
+    const cards = [], seen = new Set();
+    let anchor = 0, top = 0, distance = Infinity;
+    for (const link of doc.querySelectorAll('a[href*="/watch?"]')) {
+      const id = videoId(link.href);
+      if (!id || !/^[\w-]{1,64}$/.test(id) || seen.has(id)) continue;
+      const card = link.closest(CARD) || link;
+      const rect = card.getBoundingClientRect();
+      if (!rect.height || !rect.width) continue;
+      const title = (card.querySelector('h3, .media-item-headline, .yt-lockup-metadata-view-model__title')?.textContent ||
+        link.getAttribute('aria-label') || link.textContent || card.textContent).trim().slice(0, 220);
+      if (!title) continue;
+      if (Math.abs(rect.top) < distance) {
+        distance = Math.abs(rect.top);
+        anchor = cards.length;
+        top = Math.round(rect.top);
+      }
+      seen.add(id);
+      cards.push({ id, title });
+    }
+    if (!cards.length) return null;
+    const first = Math.max(0, Math.min(anchor - 60, cards.length - 160));
+    return { cards: cards.slice(first, first + 160), anchor: anchor - first, top };
+  }
+
+  // Also cover a navigation started by YouTube itself (no link click).
+  // An in-page transition keeps the copy in memory. A new document consumes
+  // the single-use session entry only for the corresponding video.
+  function rememberHome(href) {
+    const data = captureHome();
+    if (!data) return;
+    savedHome = data;
+    saveHome(data, href);
+  }
+  window.navigation?.addEventListener('navigate', (event) => {
+    if (!onHome() || event.navigationType === 'traverse') return;
+    const href = watchLink(event.destination.url);
+    if (href) rememberHome(href);
+  });
+  window.navigation?.addEventListener('currententrychange', () => {
+    if (watch || feed) return;
+    if (location.pathname === '/watch') {
+      savedHome = readHome() || savedHome;
+    } else if (onHome()) {
+      savedHome = null;
+    }
+  });
+
+  // A frame can promote its own navigation to the whole tab before load.
+  window.addEventListener('pagehide', () => {
+    if (watch && page.getAttribute('data-mini-watch') === 'full') {
+      saveHome(captureHome(), watch.href);
+    }
+  });
+
+  function fallbackWatch(href) {
+    dismissWatch();
+    rememberHome(href);
+    location.assign(href);
+  }
+
+  function showSavedHome(data) {
+    const doc = feedPage();
+    if (!doc?.body || !data) return false;
+    const css = doc.createElement('style');
+    css.textContent = `
+      :root { color-scheme: light dark; font: 16px -apple-system, sans-serif; }
+      body { margin: 0; background: Canvas; color: CanvasText; padding-bottom: 60vh; }
+      a { display:block; color:inherit; text-decoration:none; padding-bottom:20px; }
+      img { display:block; width:100%; aspect-ratio:16/9; object-fit:cover; }
+      span { display:block; padding:10px 14px; font-weight:500; }
+      button { width:100%; padding:14px; font:inherit; }
+    `;
+    doc.head.appendChild(css);
+    let anchor;
+    data.cards.forEach(({id, title}, index) => {
+      const link = doc.createElement('a');
+      link.href = location.origin + '/watch?v=' + encodeURIComponent(id);
+      const image = doc.createElement('img');
+      image.loading = 'lazy';
+      image.alt = '';
+      image.src = 'https://i.ytimg.com/vi/' + encodeURIComponent(id) + '/hqdefault.jpg';
+      const caption = doc.createElement('span');
+      caption.textContent = title;
+      link.append(image, caption);
+      doc.body.appendChild(link);
+      if (index === data.anchor) anchor = link;
+    });
+    const more = doc.createElement('button');
+    more.textContent = 'Load live Home feed';
+    more.addEventListener('click', () => {
+      savedHome = null;
+      feed.contentWindow.location.replace(location.origin + '/');
+    });
+    doc.body.appendChild(more);
+    catchTaps(doc);
+    if (anchor && data.anchor === 0 && data.top > 0) doc.body.style.paddingTop = Math.min(data.top, 300) + 'px';
+    if (anchor) feed.contentWindow.scrollTo(0, Math.max(0, anchor.offsetTop - (Number(data.top) || 0)));
+    return true;
+  }
 
   function shrink() {
     if (watch) {
@@ -291,8 +499,7 @@
       doc.documentElement.setAttribute('data-watch-small', '');
       page.setAttribute('data-mini-watch', 'small');
       setMode('on');
-      setWatchAddress(watch.home);
-      window.scrollTo(0, watch.homeY);
+      restorePosition(watch);
       if (window.ResizeObserver && player()) {
         watch.resize = new window.ResizeObserver(sizeWatch);
         watch.resize.observe(player());
@@ -305,30 +512,55 @@
     if (!feed) {
       feed = document.createElement('iframe');
       feed.id = 'mini-feed';
-      feed.src = location.origin + '/';
+      if (!savedHome) feed.src = location.origin + '/';
       const app = document.querySelector('ytm-app') || document.body;
       const color = getComputedStyle(app).backgroundColor;
       feed.style.background = /rgba\(0, 0, 0, 0\)|transparent/.test(color) ? 'Canvas' : color;
       page.appendChild(feed);
+      setMode('on');
+      if (savedHome && !showSavedHome(savedHome)) {
+        savedHome = null;
+        feed.src = location.origin + '/';
+      }
+    } else {
+      setMode('on');
+      if (savedHome) {
+        const anchor = feedPage()?.querySelectorAll('a')[savedHome.anchor];
+        if (anchor) feed.contentWindow.scrollTo(0, Math.max(0, anchor.offsetTop - savedHome.top));
+      }
     }
-    setMode('on');
     scheduleFeed();
     const box = player().getBoundingClientRect();
     cover.style.width = box.width + 'px';
     cover.style.height = box.height + 'px';
   }
 
+  function saveFeedPosition() {
+    if (!savedHome || !feed) return;
+    const list = feedPage()?.querySelectorAll('a');
+    if (!list?.length) return;
+    let distance = Infinity;
+    list.forEach((link, index) => {
+      const top = link.getBoundingClientRect().top;
+      if (Math.abs(top) < distance) {
+        distance = Math.abs(top);
+        savedHome.anchor = index;
+        savedHome.top = top;
+      }
+    });
+  }
+
   function expand() {
     if (watch) {
       watch.resize?.disconnect();
-      watch.homeY = window.scrollY;
+      watch.position = rememberPosition(watch.source);
       setMode(null);
       page.setAttribute('data-mini-watch', 'full');
       watchDoc()?.documentElement.removeAttribute('data-watch-small');
       watch.shell.style.width = watch.shell.style.height = '';
-      setWatchAddress(watchUrl() || watch.href);
       return;
     }
+    saveFeedPosition();
     setMode(null);
     scheduleFeed();
     window.scrollTo(0, scrollSpot);
@@ -416,9 +648,13 @@
       // The hidden watch page still has its old player. Start the selected
       // video from the feed, even if the user chose the same video again.
       quietFeed();
+      saveFeedPosition();
+      saveHome(savedHome || (feedPage() && captureHome(feedPage())), link);
       location.assign(link);
       return;
     }
+    saveFeedPosition();
+    saveHome(savedHome || (feedPage() && captureHome(feedPage())), link);
     const same = new URLSearchParams(link.split('?')[1]).get('v') === new URLSearchParams(location.search).get('v');
     expand();
     if (same) {
@@ -471,6 +707,7 @@
       if (!feedMute.has(v)) feedMute.set(v, v.muted);
       if (!v.muted) v.muted = true;
     }
+    if (savedHome) return;
     // In case the feed opened a video by itself
     const link = videoLink(feed.contentWindow.location.href);
     if (link) {
@@ -488,6 +725,10 @@
     if (closed ? location.href !== closedUrl : !watching() || !player()) {
       setMode(null); // you used the back button, so tidy up
       quietFeed();
+      if (savedHome) {
+        feed.remove();
+        savedHome = feed = feedReady = null;
+      }
       return;
     }
     if (closed) {

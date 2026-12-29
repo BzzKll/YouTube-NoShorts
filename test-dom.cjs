@@ -126,7 +126,16 @@ async function refreshCheck() {
   win.scrollTo(0, 480);
   const entryScroll = win.scrollY;
   check(entryScroll > 0, 'could not scroll the original Home');
-  original.click();
+  function tap(target) {
+    const point = { identifier: 2, clientX: 30, clientY: 140 };
+    for (const type of ['touchstart', 'touchend']) {
+      const event = new win.Event(type, {bubbles:true, cancelable:true});
+      Object.defineProperty(event, 'touches', {value:type==='touchstart'?[point]:[]});
+      Object.defineProperty(event, 'changedTouches', {value:[point]});
+      target.dispatchEvent(event);
+    }
+  }
+  tap(home.querySelector('.thumb'));
   const watchFrame = home.getElementById('mini-watch');
   check(watchFrame, 'Home link did not open watch layer');
   await loaded(watchFrame);
@@ -163,6 +172,35 @@ async function refreshCheck() {
   await manualReload;
   check(tab.contentDocument.querySelector('#selection')?.textContent !== batch &&
     tab.contentDocument.querySelector('#home'), 'pull-to-refresh did not get a new Home');
+  // Force the watch frame to redirect to about:blank. The top-level
+  // watch page should still show the previous batch, without fetching Home.
+  const before = tab.contentDocument;
+  const batchBefore = before.querySelector('#selection').textContent;
+  win.scrollTo(0,480);
+  const fallback = loaded(tab);
+  tap(before.querySelector('#blocked'));
+  await fallback;
+  check(win.location.pathname === '/watch', 'blocked frame did not use watch fallback');
+  const direct = tab.contentDocument;
+  const directPlayer = direct.querySelector('#player-container-id');
+  for (const [name,y] of [['touchstart',12],['touchmove',140],['touchend',140]]) {
+    const e = new win.Event(name, { bubbles:true, cancelable:true });
+    Object.defineProperty(e,'touches',{value:[{clientX:5,clientY:y,identifier:1}]});
+    directPlayer.dispatchEvent(e);
+  }
+  const saved = direct.getElementById('mini-feed');
+  check(saved && !saved.hasAttribute('src'), 'fallback fetched a replacement Home');
+  const list = saved.contentDocument;
+  check(list.querySelector('a')?.textContent === batchBefore, 'fallback lost original recommendations');
+  check(list.querySelectorAll('a').length === 2, 'saved card count changed');
+  direct.querySelector('#mini-cover button:last-child').click();
+  await wait(1100);
+  check(win.location.pathname === '/' && saved.isConnected, 'closing saved list reopened previous video');
+  const explicit = loaded(tab);
+  win.location.reload();
+  await explicit;
+  check(tab.contentDocument.querySelector('#home') &&
+    tab.contentDocument.querySelector('#selection').textContent !== batchBefore, 'saved list survived manual refresh');
   document.body.dataset.result = 'passed';
 }
 
@@ -171,19 +209,25 @@ async function testRefresh() {
   const { execFile } = require('node:child_process');
   const run = require('node:util').promisify(execFile);
   const mini = fs.readFileSync(path.join(__dirname, 'mini-player.user.js'), 'utf8');
-  let homeLoads = 0;
+  let homeLoads = 0, blockedLoads = 0;
   const server = http.createServer((req, res) => {
     res.writeHead(200, { 'Content-Type': 'text/html', 'Cache-Control': 'no-store' });
     if (req.url === '/case') {
       res.end(`<!doctype html><iframe id="tab" width="400" height="700"></iframe>
         <script>(${refreshCheck})().catch(e => document.body.dataset.failure = e.message);</script>`);
+    } else if (req.url === '/watch?v=blocked' && ++blockedLoads === 1) {
+      res.end(`<!doctype html><script>location.replace('about:blank')</script>`);
     } else if (req.url.startsWith('/watch?')) {
       // Mini Player itself only runs in the tab, not the inner watch frame.
       const topScript = req.url.includes('v=fromhome') ? '' : mini;
-      res.end(`<!doctype html><div id="player-container-id"><video></video></div><script>${topScript}</script>`);
+      res.end(`<!doctype html><meta http-equiv="Content-Security-Policy" content="img-src 'none'"><div id="player-container-id"><video></video></div><script>${topScript}</script>`);
     } else if (req.url === '/') {
       res.end(`<!doctype html><div id="home" style="height:3000px">
-        <a id="selection" style="display:block;margin-top:550px" href="/watch?v=fromhome">Batch ${++homeLoads}</a>
+        <ytm-rich-item-renderer style="display:block;padding-top:550px">
+          <div role="button" class="thumb">Play preview</div>
+          <a id="selection" href="/watch?v=fromhome"><h3>Batch ${++homeLoads}</h3></a>
+        </ytm-rich-item-renderer>
+        <ytm-rich-item-renderer style="display:block"><a id="blocked" href="/watch?v=blocked">Second video</a></ytm-rich-item-renderer>
         </div><script>${mini}</script>`);
     } else res.end();
   });
@@ -200,8 +244,8 @@ async function testRefresh() {
     ], { timeout: 45000 });
     const body = stdout.match(/<body[^>]*>/)?.[0] || 'No body';
     if (!body.includes('data-result="passed"')) throw new Error('Reload check failed. ' + body);
-    if (homeLoads !== 3) throw new Error('Unexpected Home request count ' + homeLoads);
-    console.log('PASS Chrome Home selection, repeat minimize, original feed scroll, close and reload');
+    if (homeLoads !== 4 || blockedLoads !== 2) throw new Error('Unexpected Home request count ' + homeLoads);
+    console.log('PASS Chrome mobile taps, repeated minimize, blocked frame recovery, close and reload');
   } finally {
     server.close();
     fs.rmSync(profile, { recursive: true, force: true, maxRetries: 3 });

@@ -424,6 +424,49 @@ await test('enabled companion scripts work inside the watch frame and ignore unr
    assert.equal(!!result.original,!expected);
  }
 });
+function touchCard(h, kind) {
+ const card=h.document.createElement('ytm-rich-item-renderer');
+ card.isConnected=true;
+ const title=h.document.createElement('span');
+ const link=h.document.createElement('a');
+ link.href='https://m.youtube.com/watch?v=selected';
+ const another=h.document.createElement('a');
+ another.href='https://m.youtube.com/watch?v=another';
+ card.querySelectorAll=()=>kind==='ambiguous'?[link,another]:[link];
+ title.closest=s=>s.includes('ytm-rich-item-renderer')?card:(kind==='button' && s.includes('button, input')?title:null);
+ const t={identifier:1,clientX:20,clientY:100};
+ h.emit('touchstart',title,'window',{touches:[t]});
+ if(kind==='scroll')h.emit('touchmove',title,'window',{touches:[{...t,clientY:160}]});
+ if(kind==='hold')h.advance(650);
+ return h.emit('touchend',title,'window',{touches:[],changedTouches:[t]});
+}
+await test('title touch opens the watch layer before click without changing Home URL',()=>{
+ const h=setup(files,'https://m.youtube.com/');
+ assert.equal(touchCard(h,'title').stopped,true);
+ assert.equal(h.location.href,'https://m.youtube.com/');
+ assert.equal(h.document.getElementById('mini-watch').src,'https://m.youtube.com/watch?v=selected');
+});
+await test('scrolls, long presses, multiple video destinations and buttons stay native',()=>{
+ for(const kind of ['scroll','hold','ambiguous','button']){
+   const h=setup(files,'https://m.youtube.com/');
+   assert.equal(touchCard(h,kind).stopped,false);
+   assert.equal(h.document.getElementById('mini-watch'),null);
+ }
+});
+await test('failed watch overlay saves only the visible video IDs and titles for the matching watch',()=>{
+ const h=setup(['mini-player'],'https://m.youtube.com/');
+ let saved;
+ h.window.sessionStorage={setItem:(key,value)=>{saved=JSON.parse(value)}};
+ const link=h.document.createElement('a');
+ link.href='https://m.youtube.com/watch?v=selected&tracking=discard';
+ link.textContent='Original title';
+ link.getBoundingClientRect=()=>({width:300,height:210,top:-48});
+ h.document.querySelectorAll=s=>s.includes('a[href')?[link]:[];
+ homeClick(h,link.href);h.advance(15500);
+ assert.equal(saved.forVideo,'selected');assert.equal(saved.top,-48);
+ assert.deepEqual(saved.cards,[{id:'selected',title:'Original title'}]);
+ assert.ok(!JSON.stringify(saved).includes('tracking'));
+});
 console.log(passed+' simulated checks passed.');
 })().catch(e=>{console.error(e);process.exitCode=1;});
 
