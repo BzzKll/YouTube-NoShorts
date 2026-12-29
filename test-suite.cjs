@@ -24,7 +24,7 @@ function setup(order=files, url="https://m.youtube.com/watch?v=test", frameKind=
   const listeners = new Map();
   function on(target, name, callback) {const k=target+':'+name; if(!listeners.has(k))listeners.set(k,[]);listeners.get(k).push(callback);}
   function emit(name, target, scope='window', fields={}) {
-    const e={type:name,target,stopped:false,stopImmediatePropagation(){this.stopped=true},stopPropagation(){},preventDefault(){},...fields};
+    const e={type:name,target,defaultPrevented:false,stopped:false,stopImmediatePropagation(){this.stopped=true},stopPropagation(){},preventDefault(){this.defaultPrevented=true},...fields};
     for(const cb of listeners.get(scope+':'+name)||[]) {cb(e);if(e.stopped)break;}
     return e;
   }
@@ -466,6 +466,71 @@ await test('failed watch overlay saves only the visible video IDs and titles for
  assert.equal(saved.forVideo,'selected');assert.equal(saved.top,-48);
  assert.deepEqual(saved.cards,[{id:'selected',title:'Original title'}]);
  assert.ok(!JSON.stringify(saved).includes('tracking'));
+});
+function shortsClick(h, href, fields = {}, attrs = {}) {
+ const link = h.document.createElement('a');
+ link.href = href;
+ for (const [name, value] of Object.entries(attrs)) link.setAttribute(name, value);
+ link.closest = s => s.includes('/shorts') ? link : null;
+ return h.emit('click', link, 'document', {button:0, ...fields});
+}
+await test('Cmd, Ctrl, Shift, Alt and non-primary clicks retain browser navigation',()=>{
+ const h=setup(['no-shorts'],'https://www.youtube.com/');
+ for(const fields of [{metaKey:true},{ctrlKey:true},{shiftKey:true},{altKey:true},{button:1},{button:2}]){
+   const event=shortsClick(h,'/shorts/example?t=20',fields);
+   assert.equal(event.stopped,false,JSON.stringify(fields));
+   assert.equal(event.defaultPrevented,false);
+ }
+ assert.deepEqual(h.navigations,[]);
+});
+await test('nested tab labels update every matching ancestor after reuse',()=>{
+ const h=setup(['no-shorts']);
+ const outer=h.short,inner=h.document.createElement('yt-tab-shape');
+ outer.appendChild(inner);
+ outer.closest=()=>outer;
+ inner.closest=()=>inner;
+ inner.parentElement=outer;
+ inner.setAttribute('data-no-shorts-hidden','');
+ for(const label of ['Videos','Shorts','Playlists']){
+   outer.textContent=inner.textContent=label;
+   h.notify(inner);
+   for(const el of [inner,outer])assert.equal(el.hasAttribute('data-no-shorts-hidden'),label==='Shorts');
+ }
+});
+await test('ordinary click keeps the timestamp and drops unrelated sharing parameters',()=>{
+ const h=setup(['no-shorts'],'https://m.youtube.com/');
+ const e=shortsClick(h,'/shorts/example?si=share&t=20&v=other');
+ assert.equal(e.defaultPrevented,true);
+ assert.deepEqual(h.navigations,[{method:'assign',href:'https://m.youtube.com/watch?v=example&t=20'}]);
+});
+await test('direct and in-page Shorts redirects keep offsets using history replacement',()=>{
+ const h=setup(['no-shorts'],'https://www.youtube.com/shorts/sample?t=1m2s');
+ assert.deepEqual(h.navigations,[{method:'replace',href:'https://www.youtube.com/watch?v=sample&t=1m2s'}]);
+ for(const [suffix,expected] of [['#t=22s','&t=22s'],['?start=14','&t=14'],['?t=0','&t=0'],['','']]){
+   h.location.href='https://www.youtube.com/shorts/sample'+suffix;
+   h.emit('yt-navigate-finish',h.document,'document');
+   assert.deepEqual(h.navigations.at(-1),{method:'replace',href:'https://www.youtube.com/watch?v=sample'+expected});
+ }
+});
+await test('new-window targets, downloads and cancelled clicks stay native',()=>{
+ const h=setup(['no-shorts']);
+ for(const attrs of [{target:'_blank'},{target:'custom'},{download:''}]){
+   const e=shortsClick(h,'/shorts/example',{},attrs);
+   assert.equal(e.defaultPrevented,false);
+   assert.equal(e.stopped,false);
+ }
+ assert.equal(shortsClick(h,'/shorts/example',{defaultPrevented:true}).stopped,false);
+ assert.deepEqual(h.navigations,[]);
+});
+await test('ordinary video, playlist, channel and off-site links are left alone',()=>{
+ const h=setup(['no-shorts']);
+ for(const href of ['/watch?v=full&t=12','/playlist?list=abc','/@creator/shorts','/shortshelf',
+                   '/results?search_query=/shorts/test','https://example.org/shorts/test']){
+   const e=shortsClick(h,href);
+   assert.equal(e.defaultPrevented,false);
+   assert.equal(e.stopped,false);
+ }
+ assert.deepEqual(h.navigations,[]);
 });
 console.log(passed+' simulated checks passed.');
 })().catch(e=>{console.error(e);process.exitCode=1;});
