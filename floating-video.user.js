@@ -1,17 +1,21 @@
 // ==UserScript==
 // @name         Floating Video
 // @description  Keeps YouTube's floating window (picture in picture) open when you leave Safari, and adds a float button.
-// @version      1.3.0
+// @version      1.3.1
 // @updateURL    https://raw.githubusercontent.com/BzzKll/YouTube-NoShorts/main/floating-video.user.js
 // @match        https://m.youtube.com/*
 // @run-at       document-start
 // @inject-into  content
 // @grant        none
-// @noframes
 // ==/UserScript==
 
 (function () {
   'use strict';
+
+  // Also run in Mini Player's same-origin watch frame. Ignore other frames.
+  if (window.self !== window.top && !(location.hostname === 'm.youtube.com' &&
+      window.parent === window.top && window.frameElement?.id === 'mini-watch' &&
+      window.frameElement.hasAttribute('data-yt-suite-watch'))) return;
 
   // How it works: when you swipe home from a full screen video, your iPhone
   // floats it in a small window. YouTube's player notices, waits a second or

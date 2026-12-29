@@ -1,17 +1,21 @@
 // ==UserScript==
 // @name         My Ad Block
 // @description  Removes YouTube video ads and hides ad boxes on the sites you allow. Also hides YouTube Playables and community posts.
-// @version      2.2.0
+// @version      2.2.1
 // @updateURL    https://raw.githubusercontent.com/BzzKll/YouTube-NoShorts/main/my-ad-block.user.js
 // @match        *://*/*
 // @run-at       document-start
 // @inject-into  content
 // @grant        none
-// @noframes
 // ==/UserScript==
 
 (function () {
   'use strict';
+
+  // Also run in Mini Player's same-origin watch frame. Ignore other frames.
+  if (window.self !== window.top && !(location.hostname === 'm.youtube.com' &&
+      window.parent === window.top && window.frameElement?.id === 'mini-watch' &&
+      window.frameElement.hasAttribute('data-yt-suite-watch'))) return;
 
   // ======================= THE PARTS YOU'LL UPDATE =======================
   // These are CSS selectors: patterns that describe pieces of a web page.

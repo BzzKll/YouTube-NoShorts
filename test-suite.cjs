@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const path = require('node:path');
 const files = ['floating-video','background-audio','mini-player','my-ad-block','no-shorts','no-trackers'];
 const src = Object.fromEntries(files.map(n => [n, fs.readFileSync(path.join(__dirname,n+'.user.js'),'utf8')]));
-function setup(order=files, url="https://m.youtube.com/watch?v=test") {
+function setup(order=files, url="https://m.youtube.com/watch?v=test", frameKind=null) {
   let time=10000, hidden=false, ad=false, main, ctx;
   const tasks=[], registry=new Map(), observers=new Map();
   let timerCalls=0;
@@ -70,7 +70,7 @@ function setup(order=files, url="https://m.youtube.com/watch?v=test") {
   const preview=new Video(), previewPlayer=new Element();
   previewPlayer.querySelector=s=>s==='video'?preview:null;
   const feedHead=new Element('head');
-  const feedDoc={head:feedHead, addEventListener(){}, getElementById(){return null;}, importNode(node){return new Element(node.tag)}, querySelectorAll(s){return s==='video'?[preview]:[];}};
+  const feedDoc={head:feedHead, dispatchEvent(){}, querySelector(){return null;}, addEventListener(){}, getElementById(){return null;}, importNode(node){return new Element(node.tag)}, querySelectorAll(s){return s==='video'?[preview]:[];}};
   let previewAd=false;
   class Doc {
     get hidden(){return hidden}
@@ -114,8 +114,15 @@ function setup(order=files, url="https://m.youtube.com/watch?v=test") {
   }
   location.assign=href=>go('assign',href);
   location.replace=href=>go('replace',href);
-  const history={replaceState:(_state,_title,href)=>go('replaceState',href)};
+  const history={pushState:(_state,_title,href)=>go('pushState',href),replaceState:(_state,_title,href)=>go('replaceState',href)};
   const window={document,location,history,addEventListener:(n,cb)=>on('window',n,cb),fetch:(url)=>Promise.resolve(new Response('{"original":true}')),scrollTo(){},scrollY:0};
+  window.self=window;
+  window.top=window.parent=frameKind?{}:window;
+  if(frameKind){
+    window.frameElement=new Element('iframe');
+    window.frameElement.id=frameKind;
+    if(frameKind==='mini-watch')window.frameElement.setAttribute('data-yt-suite-watch','');
+  }
   const sandbox={window,document,Document:Doc,location,console,Date:DateMock,URL,URLSearchParams,Response,XMLHttpRequest:XHR,HTMLImageElement:Img,navigator:{sendBeacon:()=>false},Event:class{constructor(type){this.type=type}},MutationObserver:Observer,clearTimeout:cancel,setTimeout:schedule,setInterval:(cb,ms)=>schedule(cb,ms,true),getComputedStyle:()=>({backgroundColor:'white',visibility:'visible',opacity:'1',pointerEvents:'auto'})};
   ctx=vm.createContext(sandbox);
   for(const n of order)vm.runInContext(src[n],ctx,{filename:n});
@@ -366,6 +373,56 @@ await test('expand and pause retain the watch URL while closing with an inaccess
  Object.defineProperty(frame.contentWindow,'location',{get(){throw new Error('cross origin')}});
  cover.children[1].click();
  assert.equal(h.location.href,'https://m.youtube.com/');
+});
+function homeClick(h,href,options={}) {
+ const link=h.document.createElement('a');
+ link.href=href;
+ link.closest=selector=>selector==='a[href]'?link:null;
+ return h.emit('click',link,'window',options);
+}
+await test('Home selection opens a watch layer, keeping the original feed document',()=>{
+ const h=setup(files,'https://m.youtube.com/');
+ h.window.scrollY=580;
+ const event=homeClick(h,'/watch?v=selected');
+ assert.equal(event.stopped,true);
+ const frame=h.document.getElementById('mini-watch');
+ assert.equal(frame.src,'https://m.youtube.com/watch?v=selected');
+ assert.equal(h.document.getElementById('mini-feed'),null);
+ assert.equal(h.window.scrollY,580);
+ assert.equal(h.root.getAttribute('data-mini-watch'),'full');
+ h.location.href='https://m.youtube.com/';h.emit('popstate',h.window);
+ assert.equal(h.root.hasAttribute('data-mini-watch'),false);
+ assert.equal(h.window.scrollY,580);
+ h.advance(16000);assert.equal(h.navigations.length,1);
+});
+await test('Home leaves modified clicks, other sites, search and Shorts alone',()=>{
+ const h=setup(['mini-player'],'https://m.youtube.com/');
+ for(const href of ['https://example.org/watch?v=bad','/results?search_query=abc','/shorts/abc','/watch']){
+   assert.equal(homeClick(h,href).stopped,false);
+ }
+ assert.equal(homeClick(h,'/watch?v=abc',{metaKey:true}).stopped,false);
+ assert.equal(homeClick(h,'/watch?v=abc',{button:1}).stopped,false);
+ assert.equal(h.navigations.length,0);
+});
+await test('watch frame loading timeout falls back to the selected watch page',()=>{
+ const h=setup(['mini-player'],'https://m.youtube.com/');
+ homeClick(h,'/watch?v=chosen');h.advance(16000);
+ assert.equal(h.root.hasAttribute('data-mini-watch'),false);
+ assert.equal(h.navigations.at(-1).method,'assign');
+ assert.equal(h.location.href,'https://m.youtube.com/watch?v=chosen');
+});
+await test('enabled companion scripts work inside the watch frame and ignore unrelated frames',async()=>{
+ const companions=files.filter(name=>name!=='mini-player');
+ for(const frame of ['mini-watch','mini-feed','other']){
+   const h=setup(companions,'https://m.youtube.com/watch?v=test',frame);
+   const expected=frame==='mini-watch';
+   assert.equal(!!h.document.getElementById('my-ad-block-style'),expected);
+   assert.equal(!!h.document.getElementById('no-shorts-style'),expected);
+   assert.equal(!!h.document.getElementById('float-button'),expected);
+   assert.equal(!!h.window.__ytUserscriptsVisibility_v2?.policies.has('background-audio'),expected);
+   const result=await (await h.window.fetch('https://m.youtube.com/youtubei/v1/log_event')).json();
+   assert.equal(!!result.original,!expected);
+ }
 });
 console.log(passed+' simulated checks passed.');
 })().catch(e=>{console.error(e);process.exitCode=1;});

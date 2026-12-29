@@ -118,6 +118,50 @@ async function refreshCheck() {
   win.location.reload();
   await reload;
   check(tab.contentDocument.querySelector('#home'), 'reload reopened the watch page');
+  // Begin on a real scrolling page. Each Home request returns different
+  // recommendations, so both document replacement and feed reloads fail.
+  const home = tab.contentDocument;
+  const original = home.querySelector('#selection');
+  const batch = original.textContent;
+  win.scrollTo(0, 480);
+  const entryScroll = win.scrollY;
+  check(entryScroll > 0, 'could not scroll the original Home');
+  original.click();
+  const watchFrame = home.getElementById('mini-watch');
+  check(watchFrame, 'Home link did not open watch layer');
+  await loaded(watchFrame);
+  const videoPage = watchFrame.contentDocument;
+  const watchPlayer = videoPage.querySelector('#player-container-id');
+  const cover = home.getElementById('mini-cover');
+  function minimizeWatch() {
+    for (const [name, y] of [['touchstart',10],['touchmove',140],['touchend',140]]) {
+      const event = new watchFrame.contentWindow.Event(name, { bubbles: true, cancelable: true });
+      Object.defineProperty(event, 'touches', { value: [{clientX: 10, clientY: y, identifier: 1}] });
+      watchPlayer.dispatchEvent(event);
+    }
+    check(home.documentElement.dataset.miniWatch === 'small', 'watch did not shrink');
+    check(watchFrame.contentDocument === videoPage, 'watch loaded twice');
+    check(cover.getBoundingClientRect().width > 0, 'missing mini controls');
+    check(!home.getElementById('mini-feed'), 'requested fresh recommendations');
+    check(tab.contentDocument === home && home.querySelector('#selection') === original, 'lost original Home');
+    check(original.textContent === batch && win.location.pathname === '/', 'wrong recommendations or URL');
+  }
+  minimizeWatch();
+  check(win.scrollY === entryScroll, 'lost original scroll position');
+  win.scrollTo(0, 850);
+  const nextScroll = win.scrollY;
+  cover.click();
+  check(home.documentElement.dataset.miniWatch === 'full', 'expand failed');
+  minimizeWatch();
+  check(win.scrollY === nextScroll, 'expand then minimize lost scroll position');
+  cover.querySelector('button:last-child').click();
+  check(!watchFrame.isConnected && win.scrollY === nextScroll, 'closing changed Home');
+  check(home.querySelector('#selection') === original && win.location.pathname === '/', 'close replaced recommendations');
+  const manualReload = loaded(tab);
+  win.location.reload();
+  await manualReload;
+  check(tab.contentDocument.querySelector('#selection')?.textContent !== batch &&
+    tab.contentDocument.querySelector('#home'), 'pull-to-refresh did not get a new Home');
   document.body.dataset.result = 'passed';
 }
 
@@ -126,15 +170,20 @@ async function testRefresh() {
   const { execFile } = require('node:child_process');
   const run = require('node:util').promisify(execFile);
   const mini = fs.readFileSync(path.join(__dirname, 'mini-player.user.js'), 'utf8');
+  let homeLoads = 0;
   const server = http.createServer((req, res) => {
     res.writeHead(200, { 'Content-Type': 'text/html', 'Cache-Control': 'no-store' });
     if (req.url === '/case') {
       res.end(`<!doctype html><iframe id="tab" width="400" height="700"></iframe>
         <script>(${refreshCheck})().catch(e => document.body.dataset.failure = e.message);</script>`);
     } else if (req.url.startsWith('/watch?')) {
-      res.end(`<!doctype html><div id="player-container-id"><video></video></div><script>${mini}</script>`);
+      // Mini Player itself only runs in the tab, not the inner watch frame.
+      const topScript = req.url.includes('v=fromhome') ? '' : mini;
+      res.end(`<!doctype html><div id="player-container-id"><video></video></div><script>${topScript}</script>`);
     } else if (req.url === '/') {
-      res.end('<!doctype html><div id="home" style="height:3000px">Home</div>');
+      res.end(`<!doctype html><div id="home" style="height:3000px">
+        <a id="selection" style="display:block;margin-top:550px" href="/watch?v=fromhome">Batch ${++homeLoads}</a>
+        </div><script>${mini}</script>`);
     } else res.end();
   });
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'mini-refresh-'));
@@ -150,7 +199,8 @@ async function testRefresh() {
     ], { timeout: 45000 });
     const body = stdout.match(/<body[^>]*>/)?.[0] || 'No body';
     if (!body.includes('data-result="passed"')) throw new Error('Reload check failed. ' + body);
-    console.log('PASS local Chrome minimize, close and reload');
+    if (homeLoads !== 3) throw new Error('Unexpected Home request count ' + homeLoads);
+    console.log('PASS Chrome Home selection, repeat minimize, original feed scroll, close and reload');
   } finally {
     server.close();
     fs.rmSync(profile, { recursive: true, force: true, maxRetries: 3 });

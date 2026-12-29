@@ -1,17 +1,21 @@
 // ==UserScript==
 // @name         Background Audio
 // @description  Attempts to preserve YouTube playback and sound when Safari is backgrounded.
-// @version      1.2.2
+// @version      1.2.3
 // @updateURL    https://raw.githubusercontent.com/BzzKll/YouTube-NoShorts/main/background-audio.user.js
 // @match        https://m.youtube.com/*
 // @match        https://www.youtube.com/*
 // @run-at       document-start
 // @inject-into  content
 // @grant        none
-// @noframes
 // ==/UserScript==
 (function () {
   'use strict';
+
+  // Also run in Mini Player's same-origin watch frame. Ignore other frames.
+  if (window.self !== window.top && !(location.hostname === 'm.youtube.com' &&
+      window.parent === window.top && window.frameElement?.id === 'mini-watch' &&
+      window.frameElement.hasAttribute('data-yt-suite-watch'))) return;
   function backgroundAudio() {
     function visibilityController() {
       const key = '__ytUserscriptsVisibility_v2';

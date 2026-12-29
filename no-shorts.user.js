@@ -1,18 +1,22 @@
 // ==UserScript==
 // @name         No Shorts
 // @description  Hides YouTube Shorts and opens any Shorts link in the normal player. Also removes the app banner.
-// @version      1.1.3
+// @version      1.1.4
 // @updateURL    https://raw.githubusercontent.com/BzzKll/YouTube-NoShorts/main/no-shorts.user.js
 // @match        https://www.youtube.com/*
 // @match        https://m.youtube.com/*
 // @run-at       document-start
 // @inject-into  content
 // @grant        none
-// @noframes
 // ==/UserScript==
 
 (function () {
   'use strict';
+
+  // Also run in Mini Player's same-origin watch frame. Ignore other frames.
+  if (window.self !== window.top && !(location.hostname === 'm.youtube.com' &&
+      window.parent === window.top && window.frameElement?.id === 'mini-watch' &&
+      window.frameElement.hasAttribute('data-yt-suite-watch'))) return;
 
   // ---- 1. Hide Shorts with CSS -------------------------------------------
   // Each selector becomes its own rule, so one bad selector can't break the rest.
