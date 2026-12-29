@@ -19,10 +19,12 @@ Install only No Shorts if you want a less distracting YouTube experience, or com
 
 1. Get the free [Userscripts app](https://apps.apple.com/app/userscripts/id1463298887) and enable the extension in Safari settings.
 2. Download [No Shorts](https://raw.githubusercontent.com/BzzKll/YouTube-NoShorts/main/no-shorts.user.js) or the [complete ZIP](https://github.com/BzzKll/YouTube-NoShorts/archive/refs/heads/main.zip).
-3. Save the `.user.js` files to your Userscripts folder in Files, then open [YouTube in Safari](https://m.youtube.com/).
-4. Allow Userscripts on YouTube and reload the page.
+3. Save the `.user.js` files to your Userscripts folder in Files.
+4. Delete the YouTube app (optional, but highly recommended) to prevent links from automatically opening the native app.
+5. Open [YouTube in Safari](https://m.youtube.com/), allow Userscripts, and reload the page.
+6. Add YouTube to your Home Screen as a Safari shortcut (optional, but highly recommended).
 
-If an individual file opens as source text instead of downloading, use the ZIP method below. You can keep the YouTube app installed and skip the Home Screen shortcut. For more detail, follow the full setup below.
+If an individual file opens as source text instead of downloading, use the ZIP method below. Follow the detailed setup below, especially the Home Screen instructions.
 
 ## Detailed setup on iPhone
 
@@ -43,7 +45,11 @@ Get **Userscripts** from the App Store and open it once. It's the app that runs 
 2. In the Files app, open **Downloads** and tap the ZIP. It turns into a normal folder.
 3. Copy the files ending in `.user.js` into **On My iPhone > Userscripts**. You can copy all of them or only the ones you want. Skip the README and the test file.
 
-### 4. Allow the scripts on YouTube
+### 4. Delete the YouTube app (optional, but highly recommended)
+
+If the YouTube app is still installed, YouTube links and the sign-in page can automatically open the native app instead of staying in Safari, where the scripts run. Deleting the app avoids this problem. Your subscriptions, playlists and watch history are tied to your Google account and will still be there. Videos downloaded for offline viewing in the app will be removed.
+
+### 5. Allow the scripts on YouTube
 
 1. In Safari, go to **m.youtube.com** and sign in.
 2. Tap the page menu button in the address bar, then **Userscripts**.
@@ -53,13 +59,9 @@ Get **Userscripts** from the App Store and open it once. It's the app that runs 
 
 **To check that it worked:** the Shorts button should be gone from the bottom bar, and the Userscripts menu should list your scripts. New scripts may not run until you've opened that menu once.
 
-## Optional setup
+### 6. Put YouTube on your Home Screen (optional, but highly recommended)
 
-### Keep YouTube links in Safari
-
-If YouTube links keep jumping to the native app, try continuing in Safari instead. If you prefer to use Safari exclusively, you can optionally delete the YouTube app. Your Google account still retains subscriptions, playlists and history; offline videos downloaded in the app will be removed.
-
-### Put YouTube on your Home Screen
+This gives you an app-like icon so you can open YouTube directly in Safari without having to type its address every time.
 
 Don't use Safari's own **Add to Home Screen** with **Open as Web App** turned on. That opens YouTube outside of Safari, and the scripts won't run there.
 
@@ -99,8 +101,8 @@ If you'd rather update by hand, download the ZIP again and choose **Replace** wh
 | Problem | Try this |
 | --- | --- |
 | Nothing changed on YouTube | Check that the scripts are in the Userscripts folder, end in `.user.js`, and are listed and switched on in the Userscripts menu. Then reload. |
-| The Home Screen icon opens without the scripts | It was saved as a web app, or it's opening another browser. See the optional Home Screen instructions. |
-| YouTube keeps opening the app | Continue in Safari or see the optional instructions above. |
+| The Home Screen icon opens without the scripts | It was saved as a web app, or it's opening another browser. Redo step 6. |
+| YouTube keeps opening the app | Delete the YouTube app (see step 4). |
 | A script seems to run twice | You have two copies. Look for names with a number added, or both `no-shorts.user.js` and `No Shorts.user.js`, and delete one. The green **Tap to re-install** bar can cause this if you installed from the ZIP. |
 | YouTube is acting strange | Turn the scripts off one at a time in the Userscripts menu to find the cause. |
 | An ad or a Short got through | YouTube probably changed something. Check for updates. |
