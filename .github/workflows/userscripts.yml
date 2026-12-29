@@ -24,8 +24,10 @@ jobs:
       - name: Check JavaScript syntax
         shell: bash
         run: |
-          for file in *.user.js test-suite.cjs; do
+          for file in *.user.js test-*.cjs; do
             node --check "$file"
           done
       - name: Run simulated compatibility tests
         run: node test-suite.cjs
+      - name: Check player and feed changes in an offline Chrome page
+        run: node test-dom.cjs

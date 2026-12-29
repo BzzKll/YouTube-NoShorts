@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Floating Video
 // @description  Keeps YouTube's floating window (picture in picture) open when you leave Safari, and adds a float button.
-// @version      1.2.2
+// @version      1.3.0
 // @updateURL    https://raw.githubusercontent.com/BzzKll/YouTube-NoShorts/main/floating-video.user.js
 // @match        https://m.youtube.com/*
 // @run-at       document-start
@@ -98,17 +98,46 @@
 
     // Leaving full screen and starting to float don't happen at the same
     // instant, so remember full screen for a couple of seconds.
-    let lastFullScreen = 0;
-    setInterval(() => {
+    let lastFullScreen = -Infinity;
+    let watched = null, wasFullScreen = false;
+    let retry = null;
+    const videoChanges = new MutationObserver(() => refresh());
+    function refresh(attempt = 0) {
+      if (retry !== null) clearTimeout(retry);
+      retry = null;
+      if (reallyHidden() || !document.documentElement) return;
       const v = mainVideo();
-      if (reallyHidden()) return;
-      // Leave a note on the page for the button: is this video OK to float?
-      document.documentElement.toggleAttribute('data-can-float', Boolean(v) && allowed());
+      if (v !== watched) {
+        videoChanges.disconnect();
+        watched = v;
+        wasFullScreen = false;
+        lastFullScreen = -Infinity;
+        if (v) videoChanges.observe(v, { attributes: true, attributeFilter: ['disablepictureinpicture'] });
+      }
+      const ready = Boolean(v) && allowed();
+      document.documentElement.toggleAttribute('data-can-float', ready);
       if (!v) return;
-      if (fullScreen(v)) lastFullScreen = Date.now();
-      // YouTube also marks every video "no floating", so clear that mark
-      if (v.disablePictureInPicture && allowed()) v.disablePictureInPicture = false;
-    }, 250);
+      const isFullScreen = fullScreen(v);
+      if (isFullScreen || wasFullScreen) lastFullScreen = Date.now();
+      wasFullScreen = isFullScreen;
+      if (ready && v.disablePictureInPicture) v.disablePictureInPicture = false;
+      // The response can arrive after the video. Bound retries to this load.
+      if (!ready && attempt < 4) retry = setTimeout(() => refresh(attempt + 1), 250 * 2 ** attempt);
+    }
+
+    for (const name of ['DOMContentLoaded', 'yt-navigate-finish', 'pageshow', 'popstate',
+                        'loadedmetadata', 'canplay', 'playing', 'emptied', 'webkitbeginfullscreen',
+                        'webkitendfullscreen', 'fullscreenchange', 'webkitfullscreenchange']) {
+      window.addEventListener(name, (event) => {
+        if (name === 'webkitendfullscreen' && event.target === mainVideo()) lastFullScreen = Date.now();
+        if ((name === 'fullscreenchange' || name === 'webkitfullscreenchange') && wasFullScreen) {
+          lastFullScreen = Date.now();
+        }
+        refresh();
+      }, true);
+    }
+    visibility.observers.set('floating-video', (hidden) => { if (!hidden) refresh(); });
+    refresh();
 
     function keepGoing() {
       const v = mainVideo();
@@ -206,10 +235,19 @@
     html[data-can-float] #float-button { display: flex; }
   `;
 
-  // YouTube rebuilds its player now and then, so keep putting the button back
-  setInterval(() => {
-    if (!style.isConnected && document.documentElement) document.documentElement.appendChild(style);
+  // The player can be rebuilt during in-page navigation. Reattach once
+  // when the button is removed or a fresh player becomes eligible.
+  function attach() {
+    if (!document.documentElement) return;
+    if (!style.isConnected) document.documentElement.appendChild(style);
     const player = document.querySelector('#player-container-id');
     if (player && button.parentNode !== player) player.appendChild(button);
-  }, 500);
+  }
+  const mount = new MutationObserver(() => {
+    if (!style.isConnected || (!button.isConnected && document.documentElement?.hasAttribute('data-can-float'))) attach();
+  });
+  mount.observe(document, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-can-float'] });
+  document.addEventListener('DOMContentLoaded', attach);
+  document.addEventListener('yt-navigate-finish', attach);
+  attach();
 })();

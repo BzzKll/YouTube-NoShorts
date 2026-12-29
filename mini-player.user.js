@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Mini Player
 // @description  Swipe down on a YouTube video to shrink it and keep watching while you browse.
-// @version      1.1.4
+// @version      1.2.0
 // @updateURL    https://raw.githubusercontent.com/BzzKll/YouTube-NoShorts/main/mini-player.user.js
 // @match        https://m.youtube.com/*
 // @run-at       document-end
@@ -89,6 +89,16 @@
   // ---- Shrink, expand, close ---------------------------------------------
   let feed = null;
   let scrollSpot = 0;
+  let feedTimer = null;
+  function scheduleFeed() {
+    if (feedTimer !== null) clearTimeout(feedTimer);
+    feedTimer = null;
+    // When closed, the iframe is still the visible page. Check for navigation
+    // less often and leave its previews alone. No timer on the normal homepage.
+    if (feed && (mode() === 'on' || mode() === 'closed')) {
+      feedTimer = setTimeout(updateFeed, mode() === 'on' ? 250 : 1000);
+    }
+  }
 
   function shrink() {
     scrollSpot = window.scrollY;
@@ -102,6 +112,7 @@
       page.appendChild(feed);
     }
     setMode('on');
+    scheduleFeed();
     const box = player().getBoundingClientRect();
     cover.style.width = box.width + 'px';
     cover.style.height = box.height + 'px';
@@ -109,6 +120,7 @@
 
   function expand() {
     setMode(null);
+    scheduleFeed();
     window.scrollTo(0, scrollSpot);
     quietFeed();
   }
@@ -119,6 +131,7 @@
     const v = video();
     if (v) v.pause();
     releaseFeedMute();
+    scheduleFeed();
   }
 
   // ---- The feed ----------------------------------------------------------
@@ -152,6 +165,7 @@
     const url = new URL(href, location.origin);
     if (!/(^|\.)youtube\.com$/.test(url.hostname)) return null;
     if (url.pathname === '/watch') return url.pathname + url.search;
+    if (!document.getElementById('no-shorts-style')) return null;
     const short = url.pathname.match(/^\/shorts\/([^/]+)/);
     return short ? '/watch?v=' + short[1] : null;
   }
@@ -219,7 +233,8 @@
     }
   }
 
-  setInterval(() => {
+  function updateFeed() {
+    feedTimer = null;
     if (mode() !== 'on' && mode() !== 'closed') return;
     if (!watching() || !player()) {
       setMode(null); // you used the back button, so tidy up
@@ -229,8 +244,12 @@
     const v = video();
     const icon = v && !v.paused ? '❚❚' : '▶';
     if (playButton.textContent !== icon) playButton.textContent = icon;
-    lookAfterFeed();
-  }, 250);
+    try {
+      lookAfterFeed();
+    } finally {
+      scheduleFeed();
+    }
+  }
 
   // ---- The swipe ---------------------------------------------------------
   let start = null;

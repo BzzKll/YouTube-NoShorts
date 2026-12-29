@@ -4,9 +4,23 @@ const assert = require('node:assert/strict');
 const path = require('node:path');
 const files = ['floating-video','background-audio','mini-player','my-ad-block','no-shorts','no-trackers'];
 const src = Object.fromEntries(files.map(n => [n, fs.readFileSync(path.join(__dirname,n+'.user.js'),'utf8')]));
-function setup(order=files) {
+function setup(order=files, url="https://m.youtube.com/watch?v=test") {
   let time=10000, hidden=false, ad=false, main, ctx;
-  const tasks=[], registry=new Map(), log=[];
+  const tasks=[], registry=new Map(), observers=new Map();
+  let timerCalls=0;
+  class Observer {
+    constructor(cb){this.cb=cb}
+    observe(node,options){observers.set(this,{node,options})}
+    disconnect(){observers.delete(this)}
+  }
+  function notify(target,attributeName,addedNodes=[]) {
+    const type=attributeName?'attributes':'childList';
+    for(const [observer,{node,options}] of [...observers]) {
+      if(node!==target && !(options.subtree && node===document))continue;
+      if(!options[type] || (attributeName && !options.attributeFilter?.includes(attributeName)))continue;
+      observer.cb([{type,target,attributeName,addedNodes}],observer);
+    }
+  }
   const listeners = new Map();
   function on(target, name, callback) {const k=target+':'+name; if(!listeners.has(k))listeners.set(k,[]);listeners.get(k).push(callback);}
   function emit(name, target, scope='window', fields={}) {
@@ -15,7 +29,7 @@ function setup(order=files) {
     return e;
   }
   class Element {
-    constructor(tag='div'){this.tag=tag;this.attrs=new Map;this.style={setProperty(){}};this.children=[];this.textContent='';this.isConnected=false;this.parentNode=null;this.id='';this.listeners={};}
+    constructor(tag='div'){this.nodeType=1;this.localName=this.tag=tag;this.attrs=new Map;this.style={setProperty(){}};this.children=[];this.textContent='';this.isConnected=false;this.parentNode=null;this.id='';this.listeners={};}
     setAttribute(k,v){this.attrs.set(k,String(v));}
     getAttribute(k){return this.attrs.get(k)??null;}
     hasAttribute(k){return this.attrs.has(k);}
@@ -30,6 +44,9 @@ function setup(order=files) {
     closest(){return null;}
     contains(el){return this===el||this.children.some(x=>x.contains(el));}
     querySelector(){return null;}
+    querySelectorAll(){return [];}
+    matches(){return false;}
+    getClientRects(){return this.visible===false?[]:[{}];}
     getBoundingClientRect(){return {width:320,height:180}}
   }
   class Video extends Element {
@@ -41,7 +58,14 @@ function setup(order=files) {
   const root=new Element('html'),head=new Element('head'),body=new Element('body'),container=new Element(),movie=new Element();
   const short=new Element();short.textContent='Shorts';
   movie.getPlayerResponse=()=>({microformat:{playerMicroformatRenderer:{category:'Music'}},videoDetails:{musicVideoType:'official'}});
+  movie.isConnected=true;
+  movie.classList={contains:name=>ad && name==='ad-showing'};
   movie.querySelector=s=>s==='video'?main:null;
+  const skip=new Element('button');
+  let skipClicks=0;
+  skip.visible=false;
+  skip.addEventListener('click',()=>{skipClicks++});
+  movie.querySelectorAll=s=>s.includes('.ytp-skip-ad-button')?[skip]:[];
   main=new Video();
   const preview=new Video(), previewPlayer=new Element();
   previewPlayer.querySelector=s=>s==='video'?preview:null;
@@ -55,7 +79,8 @@ function setup(order=files) {
     get webkitVisibilityState(){return hidden?'hidden':'visible'}
     querySelector(s){
       if(s==='.html5-video-player.ad-showing')return previewAd?previewPlayer:ad?movie:null;
-      if(s==='#player-container-id .html5-video-player.ad-showing, #movie_player.html5-video-player.ad-showing')return ad?movie:null;
+      if(s==='#player-container-id .html5-video-player, #movie_player.html5-video-player')return movie.isConnected?movie:null;
+      if(location.pathname!=='/watch' && !/^\/(live|embed)\//.test(location.pathname))return null;
       if(s==='#player-container-id #movie_player')return movie;
       if(s==='#player-container-id')return container;
       if(s.includes('video'))return main;
@@ -74,19 +99,23 @@ function setup(order=files) {
   }
   const document=new Doc();
   Object.assign(document,{documentElement:root,head,body});
-  const schedule=(cb,delay,repeat=false)=>{tasks.push({cb,when:time+delay,delay,repeat});};
+  const schedule=(cb,delay,repeat=false)=>{
+    const t={cb,when:time+delay,delay,repeat};tasks.push(t);return t;
+  };
+  function cancel(t){const i=tasks.indexOf(t);if(i>=0)tasks.splice(i,1)}
   class DateMock extends Date {static now(){return time}}
   class XHR {open(){} send(){} dispatchEvent(){}}
   class Img {get src(){return this._src} set src(v){this._src=v}}
-  const location=new URL('https://m.youtube.com/watch?v=test');
+  const location=new URL(url);
   location.assign=location.replace=()=>{};
   const window={document,location,addEventListener:(n,cb)=>on('window',n,cb),fetch:(url)=>Promise.resolve(new Response('{"original":true}')),scrollTo(){},scrollY:0};
-  const sandbox={window,document,Document:Doc,location,console,Date:DateMock,URL,URLSearchParams,Response,XMLHttpRequest:XHR,HTMLImageElement:Img,navigator:{sendBeacon:()=>false},Event:class{constructor(type){this.type=type}},MutationObserver:class{observe(){}disconnect(){}},setTimeout:schedule,setInterval:(cb,ms)=>schedule(cb,ms,true),getComputedStyle:()=>({backgroundColor:'white'})};
+  const sandbox={window,document,Document:Doc,location,console,Date:DateMock,URL,URLSearchParams,Response,XMLHttpRequest:XHR,HTMLImageElement:Img,navigator:{sendBeacon:()=>false},Event:class{constructor(type){this.type=type}},MutationObserver:Observer,clearTimeout:cancel,setTimeout:schedule,setInterval:(cb,ms)=>schedule(cb,ms,true),getComputedStyle:()=>({backgroundColor:'white',visibility:'visible',opacity:'1',pointerEvents:'auto'})};
   ctx=vm.createContext(sandbox);
   for(const n of order)vm.runInContext(src[n],ctx,{filename:n});
   emit('DOMContentLoaded',document,'document');
-  const advance=(ms)=>{const end=time+ms;for(;;){tasks.sort((a,b)=>a.when-b.when);if(!tasks.length||tasks[0].when>end)break;const t=tasks.shift();time=t.when;t.cb();if(t.repeat){t.when+=t.delay;tasks.push(t)}}time=end;};
-  return {document,window,root,short,ctx,advance,emit,location,preview,container,previewAd:s=>{previewAd=s},video:()=>main,newVideo:()=>{main=new Video();return main},ad:s=>{ad=s},hide:s=>{hidden=s;emit('visibilitychange',document);emit('webkitvisibilitychange',document)},nativeHidden:()=>Doc.prototype.__lookupGetter__('hidden').call(document)};
+  const advance=(ms)=>{const end=time+ms;for(;;){tasks.sort((a,b)=>a.when-b.when);if(!tasks.length||tasks[0].when>end)break;const t=tasks.shift();time=t.when;timerCalls++;t.cb();if(t.repeat){t.when+=t.delay;tasks.push(t)}}time=end;};
+  return {document,window,root,short,ctx,advance,emit,location,preview,container,notify,movie,skip,
+    feedDoc,timerCalls:()=>timerCalls,clicks:()=>skipClicks,previewAd:s=>{previewAd=s},video:()=>main,newVideo:()=>{main=new Video();emit('loadstart',main,'document');return main},ad:s=>{ad=s;notify(movie,'class')},hide:s=>{hidden=s;emit('visibilitychange',document);emit('webkitvisibilitychange',document)},nativeHidden:()=>Doc.prototype.__lookupGetter__('hidden').call(document)};
 }
 let passed=0;
 async function test(label,fn){await fn();console.log('PASS '+label);passed++}
@@ -160,9 +189,9 @@ await test('native homepage preview retains sound and mute control despite stale
 });
 await test('watch ads still skip while a feed preview is also present; navigation restores mute',()=>{
  const h=setup(),v=h.video(),p=h.preview;
- h.ad(true);h.previewAd(true);h.advance(200);
- assert.equal(v.muted,true);assert.equal(v.currentTime,99.9);assert.equal(p.muted,false);assert.equal(p.currentTime,1);
- h.location.pathname='/';h.advance(200);assert.equal(v.muted,false);assert.equal(v.hasAttribute('data-yt-suite-ad-muted'),false);
+ h.skip.visible=true;h.ad(true);h.previewAd(true);h.advance(200);
+ assert.equal(v.muted,true);assert.equal(h.clicks(),1);assert.equal(v.currentTime,1);assert.equal(p.muted,false);assert.equal(p.currentTime,1);
+ h.location.pathname='/';h.emit('popstate',h.window);h.advance(200);assert.equal(v.muted,false);assert.equal(v.hasAttribute('data-yt-suite-ad-muted'),false);
 });
 await test('closing mini player releases temporary preview mute and restores native controls',()=>{
  const h=setup(),v=h.video(),p=h.preview;v.play();
@@ -183,6 +212,91 @@ await test('closing mini player does not unmute a previously muted preview',()=>
  h.emit('touchend',h.container,'document');h.advance(250);
  h.document.getElementById('mini-cover').children[1].click();h.advance(500);
  assert.equal(p.muted,true);
+});
+await test('one-hour program and short clip keep their playheads through an unskippable ad',()=>{
+ for(const duration of [3600,15,Infinity]){
+   const h=setup(),v=h.video();v.duration=duration;v.currentTime=duration===15?4:117;
+   const before=v.currentTime;v.play();h.ad(true);h.advance(3000);
+   assert.equal(v.currentTime,before);assert.equal(v.muted,true);assert.equal(h.clicks(),0);
+   h.ad(false);assert.equal(v.muted,false);assert.equal(v.currentTime,before);
+ }
+});
+await test('Skip waits for visible enabled control, throttles taps and stops when the ad ends',()=>{
+ const h=setup(['my-ad-block']);h.ad(true);h.advance(600);assert.equal(h.clicks(),0);
+ h.skip.disabled=true;h.skip.visible=true;h.advance(600);assert.equal(h.clicks(),0);
+ h.skip.disabled=false;h.advance(300);assert.equal(h.clicks(),1);
+ h.advance(900);assert.equal(h.clicks(),1);h.ad(false);h.advance(3000);assert.equal(h.clicks(),1);
+ h.ad(true);assert.equal(h.clicks(),2);
+});
+await test('detaching an ad player releases mute and stops retries',()=>{
+ const h=setup();h.ad(true);assert.equal(h.video().muted,true);
+ h.movie.isConnected=false;h.notify(h.root);assert.equal(h.video().muted,false);
+ h.advance(500);const count=h.timerCalls();h.advance(10000);assert.equal(h.timerCalls(),count);
+});
+await test('nested player JSON loses ad metadata and keeps the program and unrelated data',()=>{
+ const h=setup();
+ const data=vm.runInContext(`JSON.parse('{"response":{"playerResponse":{"adSlots":[1],"videoDetails":{"title":"example"}}},"settings":{"adSlots":[1]}}')`,h.ctx);
+ assert.equal(data.response.playerResponse.adSlots,undefined);
+ assert.equal(data.response.playerResponse.videoDetails.title,'example');
+ assert.equal(data.settings.adSlots.length,1);
+});
+await test('idle homepage runs no scheduled callbacks for one simulated minute',()=>{
+ const h=setup(files,'https://m.youtube.com/');h.advance(60000);assert.equal(h.timerCalls(),0);
+});
+await test('expanding the mini player stops the mini feed timer',()=>{
+ const h=setup();h.emit('touchstart',h.container,'document',{touches:[{clientX:0,clientY:0}]});
+ h.emit('touchmove',h.container,'document',{touches:[{clientX:0,clientY:100}]});
+ h.emit('touchend',h.container,'document');h.advance(500);
+ assert.equal(h.root.getAttribute('data-mini'),'on');
+ h.document.getElementById('mini-cover').click();h.advance(500);
+ const count=h.timerCalls();h.advance(60000);assert.equal(h.timerCalls(),count);
+});
+await test('late DOM rows and reused rows update without a polling loop',()=>{
+ const h=setup(['my-ad-block'],'https://m.youtube.com/');
+ const row=h.document.createElement('ytm-rich-section-renderer');
+ row.isConnected=true;row.textContent='YouTube Playables';row.matches=s=>s.includes(row.tag);
+ h.notify(h.root,null,[row]);h.advance(100);assert.ok(row.hasAttribute('data-my-hidden-row'));
+ row.textContent='Recommended';row.closest=s=>row.matches(s)?row:null;
+ h.notify(row);h.advance(100);assert.ok(!row.hasAttribute('data-my-hidden-row'));
+ h.location.pathname='/@example/posts';h.emit('yt-navigate-finish',h.document,'document');
+ assert.ok(h.root.hasAttribute('data-my-posts-page'));
+});
+await test('Shorts redirect survives in-page navigation and reused labels stay visible',()=>{
+ const h=setup(['no-shorts'],'https://m.youtube.com/');let target;
+ h.location.replace=s=>{target=s};
+ h.short.textContent='Videos';h.short.closest=s=>s.includes('ytm-pivot')?h.short:null;
+ h.notify(h.short);assert.ok(!h.short.hasAttribute('data-no-shorts-hidden'));
+ h.location.pathname='/shorts/test123';h.notify(h.root);
+ assert.equal(target,'https://m.youtube.com/watch?v=test123');
+ target=null;h.location.pathname='/shorts/another';h.emit('yt-navigate-finish',h.document,'document');
+ assert.equal(target,'https://m.youtube.com/watch?v=another');
+});
+await test('floating eligibility follows replacement video and PiP restrictions',()=>{
+ const h=setup(['floating-video']);const v=h.newVideo();v.disablePictureInPicture=true;
+ h.emit('loadedmetadata',v);assert.equal(v.disablePictureInPicture,false);
+ v.disablePictureInPicture=true;h.notify(v,'disablepictureinpicture');assert.equal(v.disablePictureInPicture,false);
+ h.location.pathname='/';h.emit('popstate',h.window);assert.equal(h.root.hasAttribute('data-can-float'),false);
+});
+await test('a separate playing ad is muted without touching the paused program',()=>{
+ const h=setup(),v=h.video(),adVideo=h.preview;
+ adVideo.play();h.movie.querySelectorAll=s=>s.includes('.video-ads video')?[adVideo]:[];
+ h.ad(true);h.advance(500);
+ assert.equal(v.muted,false);assert.equal(adVideo.muted,true);assert.equal(adVideo.currentTime,1);
+ h.ad(false);assert.equal(adVideo.muted,false);assert.equal(v.currentTime,1);
+});
+await test('mini feed respects the independent No Shorts switch',()=>{
+ for(const enabled of [false,true]){
+   const h=setup(enabled?['mini-player','no-shorts']:['mini-player']);
+   let click,prevented=false;
+   h.feedDoc.addEventListener=(name,fn)=>{if(name==='click')click=fn};
+   h.emit('touchstart',h.container,'document',{touches:[{clientX:0,clientY:0}]});
+   h.emit('touchmove',h.container,'document',{touches:[{clientX:0,clientY:100}]});
+   h.emit('touchend',h.container,'document');h.advance(250);
+   click({target:{closest:()=>({href:'https://m.youtube.com/shorts/example'})},
+     preventDefault(){prevented=true},stopImmediatePropagation(){}});
+   assert.equal(prevented,enabled);
+   if(enabled)assert.equal(h.document.body.children.at(-1).href,'/watch?v=example');
+ }
 });
 console.log(passed+' simulated checks passed.');
 })().catch(e=>{console.error(e);process.exitCode=1;});

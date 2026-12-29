@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         My Ad Block
 // @description  Removes YouTube video ads and hides ad boxes on the sites you allow. Also hides YouTube Playables and community posts.
-// @version      2.1.4
+// @version      2.2.0
 // @updateURL    https://raw.githubusercontent.com/BzzKll/YouTube-NoShorts/main/my-ad-block.user.js
 // @match        *://*/*
 // @run-at       document-start
@@ -83,7 +83,8 @@
   const HIDE_ROWS_TITLED = ['YouTube Playables'];
 
   // YouTube adds this class to its player while an ad is playing
-  const AD_PLAYING = '#player-container-id .html5-video-player.ad-showing, #movie_player.html5-video-player.ad-showing';
+  const PLAYER = '#player-container-id .html5-video-player, #movie_player.html5-video-player';
+  const SKIP = '.ytp-ad-skip-button, .ytp-ad-skip-button-modern, .ytp-skip-ad-button, button.ytp-ad-skip-button-slot';
 
   // The labels YouTube uses for ads in the info it sends with each video
   const AD_INFO = ['adPlacements', 'adSlots', 'playerAds', 'adBreakHeartbeatParams'];
@@ -101,7 +102,9 @@
     function clean(data) {
       if (!data || typeof data !== 'object') return data;
       for (const item of Array.isArray(data) ? data : [data]) {
-        for (const info of [item, item && item.playerResponse]) {
+        // Some navigation responses wrap the player payload one level deeper.
+        for (const info of [item, item?.playerResponse, item?.response?.playerResponse,
+                            item?.playerResponse?.playerResponse]) {
           if (!info || typeof info !== 'object') continue;
           for (const label of labels) {
             if (label in info) delete info[label];
@@ -181,60 +184,139 @@
   if (!onYouTube) return;
 
   // ---- Part 3: backup, in case an ad still gets through -------------------
-  // YouTube plays ads in the same <video> as your video. So while the player
-  // is marked "ad-showing", mute it and jump to the end of the ad.
-  const saved = new Map(); // one snapshot per element, including replacements
+  // A video can contain both the ad and the program. Its duration is never
+  // reliable evidence of the ad boundary. Only YouTube's own Skip can advance it.
   const marker = 'data-yt-suite-ad-muted';
-  function restoreAdVideo(video, settings) {
+  let player = null, mutedVideo = null, priorMute = false;
+  let retry = null, lastButton = null, lastClick = 0;
+
+  function releaseMute() {
+    if (!mutedVideo) return;
+    const v = mutedVideo;
+    mutedVideo = null;
     try {
-      // Restore only the temporary mute, keeping the user's original setting.
-      video.muted = settings.muted;
+      if (v.muted !== priorMute) v.muted = priorMute;
     } finally {
-      video.removeAttribute(marker);
-      saved.delete(video);
+      v.removeAttribute(marker);
     }
   }
 
-  function skipAds() {
-    // Feed previews use their own player and mute control. Never touch them.
-    const watchPage = location.pathname === '/watch' || /^\/(live|embed)\//.test(location.pathname);
-    const player = watchPage ? document.querySelector(AD_PLAYING) : null;
-    const video = player && player.querySelector('video');
-    // Restore old video elements as well as the normal ad-to-content handoff.
-    for (const [old, settings] of saved) {
-      if (old !== video) restoreAdVideo(old, settings);
-    }
-    if (!video) return;
-    if (!saved.has(video)) {
-      saved.set(video, { muted: video.muted });
-      video.setAttribute(marker, '');
-    }
-    video.muted = true;
-
-    // Wait for the ad to really start, so we never jump around in your video.
-    const started = video.readyState >= 1 && video.currentTime > 0;
-    if (started && Number.isFinite(video.duration) && video.currentTime < video.duration - 0.2) {
-      video.currentTime = video.duration - 0.1;
-    }
+  const isWatchPage = () => location.pathname === '/watch' || /^\/(live|embed)\//.test(location.pathname);
+  function canSkip(button) {
+    if (button.disabled || button.closest('[hidden], [inert], [aria-disabled="true"], [aria-hidden="true"]')) return false;
+    if (!button.getClientRects().length) return false;
+    const style = getComputedStyle(button);
+    return style.visibility === 'visible' && style.pointerEvents !== 'none' && style.opacity !== '0';
   }
 
-  setInterval(skipAds, 200);
-
-  // ---- Part 4: hide home page rows by their title ------------------------
-  function hideRows() {
-    // Leave posts alone on a channel's Posts tab, or when you open a single post
-    const postsPage = /\/(posts|community)\/?$|^\/post\//.test(location.pathname);
-    document.documentElement.toggleAttribute('data-my-posts-page', postsPage);
-
-    document.querySelectorAll('ytm-rich-section-renderer, ytd-rich-section-renderer').forEach((row) => {
-      const text = row.textContent.trim();
-      const match = HIDE_ROWS_TITLED.some((title) => text.startsWith(title));
-      // YouTube reuses rows, so un-hide one if its title changes.
-      row.toggleAttribute('data-my-hidden-row', match);
-    });
+  function adVideo() {
+    // A separate ad can be overlaid on a paused regular video. Ignore
+    // inactive ad elements left over from a previous break.
+    const separate = Array.from(player.querySelectorAll('.video-ads video, .ytp-ad-player-overlay video'))
+      .find((item) => !item.paused && !item.ended);
+    return separate || player.querySelector('video.html5-main-video') || player.querySelector('video');
   }
 
-  document.addEventListener('DOMContentLoaded', hideRows);
-  setInterval(hideRows, 500);
+  function checkAd() {
+    const showing = player && player.isConnected && isWatchPage() && player.classList.contains('ad-showing');
+    const v = showing ? adVideo() : null;
+    if (v !== mutedVideo) {
+      releaseMute();
+      lastButton = null;
+    }
+    if (!showing) {
+      if (retry !== null) clearTimeout(retry);
+      retry = lastButton = null;
+      return;
+    }
+    // Retry only during a break, including when the Skip countdown expires
+    // without a DOM change. Limit repeat taps if YouTube ignores a click.
+    if (retry === null) retry = setTimeout(() => {
+      retry = null;
+      findPlayer();
+    }, 300);
+    if (v && !mutedVideo) {
+      priorMute = v.muted;
+      mutedVideo = v;
+      v.setAttribute(marker, '');
+    }
+    if (v && !v.muted) v.muted = true;
+    const button = Array.from(player.querySelectorAll(SKIP)).find(canSkip);
+    if (!button || (button === lastButton && Date.now() - lastClick < 1500)) return;
+    lastButton = button;
+    lastClick = Date.now();
+    button.click();
+  }
+
+  const playerChanges = new MutationObserver(() => {
+    // Class changes on the player signal ad start/end. The timer also handles
+    // replacements during a break, without observing every player animation.
+    checkAd();
+  });
+  function findPlayer() {
+    const next = isWatchPage() ? document.querySelector(PLAYER) : null;
+    if (player !== next) {
+      playerChanges.disconnect();
+      player = next;
+      if (player) playerChanges.observe(player, { attributes: true, attributeFilter: ['class'] });
+    }
+    checkAd();
+  }
+
+  for (const name of ['loadstart', 'loadedmetadata', 'playing', 'emptied']) {
+    document.addEventListener(name, (event) => {
+      if (event.target?.localName === 'video' && (player || isWatchPage())) findPlayer();
+    }, true);
+  }
+
+  // ---- Part 4: check only new or changed home page rows ------------------
+  const ROW = 'ytm-rich-section-renderer, ytd-rich-section-renderer';
+  function checkRow(row) {
+    const text = row.textContent.trim();
+    row.toggleAttribute('data-my-hidden-row', HIDE_ROWS_TITLED.some((title) => text.startsWith(title)));
+  }
+
+  let path;
+  function navigate() {
+    path = location.pathname;
+    const postsPage = /\/(posts|community)\/?$|^\/post\//.test(path);
+    document.documentElement?.toggleAttribute('data-my-posts-page', postsPage);
+    findPlayer();
+  }
+
+  const dirtyRows = new Set();
+  let pending = false;
+  new MutationObserver((records) => {
+    const needPlayer = isWatchPage() && !player?.isConnected;
+    let refresh = path !== location.pathname || (player && !player.isConnected);
+    for (const record of records) {
+      const target = record.target.nodeType === 1 ? record.target : record.target.parentElement;
+      const row = target?.closest(ROW);
+      if (row) dirtyRows.add(row);
+      for (const node of record.addedNodes) {
+        if (node.nodeType !== 1) continue;
+        if (needPlayer && (node.matches(PLAYER) || node.querySelector(PLAYER))) refresh = true;
+        if (retry !== null && node.localName === 'video') refresh = true;
+        if (node.matches(ROW)) dirtyRows.add(node);
+        node.querySelectorAll(ROW).forEach((item) => dirtyRows.add(item));
+      }
+    }
+    if (refresh) navigate();
+    if (!pending && dirtyRows.size) {
+      pending = true;
+      setTimeout(() => {
+        pending = false;
+        for (const row of dirtyRows) if (row.isConnected) checkRow(row);
+        dirtyRows.clear();
+      }, 100);
+    }
+  }).observe(document, { childList: true, characterData: true, subtree: true });
+
+  document.addEventListener('yt-navigate-finish', navigate);
+  window.addEventListener('popstate', navigate);
+  window.addEventListener('pageshow', navigate);
+  window.navigation?.addEventListener('currententrychange', navigate);
+  document.addEventListener('DOMContentLoaded', navigate);
+  navigate();
+  document.querySelectorAll(ROW).forEach(checkRow);
 })();
-

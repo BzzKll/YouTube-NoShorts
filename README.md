@@ -8,11 +8,11 @@ Install only No Shorts if you want a less distracting YouTube experience, or com
 
 | Script | What it does | Version | Individual file |
 | --- | --- | --- | --- |
-| [No Shorts](no-shorts.user.js) | Hides Shorts, opens Shorts links in the normal player, and tries to remove the "get the app" banner. | 1.1.2 | [Download](https://raw.githubusercontent.com/BzzKll/YouTube-NoShorts/main/no-shorts.user.js) |
-| [My Ad Block](my-ad-block.user.js) | Attempts to remove video ads, ad boxes, Playables and community posts. | 2.1.4 | [Download](https://raw.githubusercontent.com/BzzKll/YouTube-NoShorts/main/my-ad-block.user.js) |
+| [No Shorts](no-shorts.user.js) | Hides Shorts, opens Shorts links in the normal player, and tries to remove the "get the app" banner. | 1.1.3 | [Download](https://raw.githubusercontent.com/BzzKll/YouTube-NoShorts/main/no-shorts.user.js) |
+| [My Ad Block](my-ad-block.user.js) | Attempts to remove video ads, ad boxes, Playables and community posts. | 2.2.0 | [Download](https://raw.githubusercontent.com/BzzKll/YouTube-NoShorts/main/my-ad-block.user.js) |
 | [No Trackers](no-trackers.user.js) | Blocks many of YouTube's ad trackers and activity logs. Your watch history still works. | 1.0.2 | [Download](https://raw.githubusercontent.com/BzzKll/YouTube-NoShorts/main/no-trackers.user.js) |
-| [Mini Player](mini-player.user.js) | Swipe down to shrink a video and keep browsing YouTube. | 1.1.4 | [Download](https://raw.githubusercontent.com/BzzKll/YouTube-NoShorts/main/mini-player.user.js) |
-| [Floating Video](floating-video.user.js) | Keeps a video playing in a floating window when you leave Safari. Includes music videos. | 1.2.2 | [Download](https://raw.githubusercontent.com/BzzKll/YouTube-NoShorts/main/floating-video.user.js) |
+| [Mini Player](mini-player.user.js) | Swipe down to shrink a video and keep browsing YouTube. | 1.2.0 | [Download](https://raw.githubusercontent.com/BzzKll/YouTube-NoShorts/main/mini-player.user.js) |
+| [Floating Video](floating-video.user.js) | Keeps a video playing in a floating window when you leave Safari. Includes music videos. | 1.3.0 | [Download](https://raw.githubusercontent.com/BzzKll/YouTube-NoShorts/main/floating-video.user.js) |
 | [Background Audio](background-audio.user.js) | Attempts to keep audio playing even when your iPhone screen is turned off. | 1.2.2 | [Download](https://raw.githubusercontent.com/BzzKll/YouTube-NoShorts/main/background-audio.user.js) |
 
 ## Quick start
@@ -43,7 +43,7 @@ Get **Userscripts** from the App Store and open it once. It's the app that runs 
 
 1. In Safari, open [this ZIP download](https://github.com/BzzKll/YouTube-NoShorts/archive/refs/heads/main.zip).
 2. In the Files app, open **Downloads** and tap the ZIP. It turns into a normal folder.
-3. Copy the files ending in `.user.js` into **On My iPhone > Userscripts**. You can copy all of them or only the ones you want. Skip the README and the test file.
+3. Copy the files ending in `.user.js` into **On My iPhone > Userscripts**. You can copy all of them or only the ones you want. Skip the README and the test files.
 
 ### 4. Delete the YouTube app (optional, but highly recommended)
 
@@ -96,6 +96,12 @@ The `x-safari-` part makes the link open in Safari whatever your default browser
 
 If you'd rather update by hand, download the ZIP again and choose **Replace** when you copy the files over. If your installed scripts still point to the old repository name (`Safari-Userscripts`), replace them once with the latest versions using the links above. All six scripts now point to `YouTube-NoShorts` for update checks.
 
+### Playback and performance changes
+
+- My Ad Block 2.2.0 checks for ads when the player changes. It uses YouTube’s visible, enabled Skip button and never seeks to the end of the video. If an ad gets through with no Skip button, it may play muted until the break ends.
+- Mini Player 1.2.0 checks the browsing feed only while it is open. The feed now respects the No Shorts switch when opening Shorts links.
+- Floating Video 1.3.0 responds to player and full-screen events. No Shorts 1.1.3 keeps the same filters and checks new or changed tabs as you browse.
+
 ## If something isn't working
 
 | Problem | Try this |
@@ -109,11 +115,12 @@ If you'd rather update by hand, download the ZIP again and choose **Replace** wh
 
 ## Testing and compatibility
 
-All six scripts pass JavaScript syntax checks and the repository includes a 21-case simulated compatibility test suite. To run it locally with Node.js:
+[GitHub Actions](https://github.com/BzzKll/YouTube-NoShorts/actions/workflows/userscripts.yml) checks syntax, runs 32 simulated compatibility cases, and tests an offline page in headless Chrome on pushes and pull requests. To run the checks locally with Node.js 24 and Chrome, use the following commands.
 
 ```sh
-for file in *.user.js; do node --check "$file"; done
+for file in *.user.js test-*.cjs; do node --check "$file" || exit 1; done
 node test-suite.cjs
+node test-dom.cjs  # Set CHROME_BIN if Chrome is not on your PATH as google-chrome.
 ```
 
 These simulations are not live Safari tests. Background audio, picture-in-picture, ad filtering, and banner removal may vary by iOS version and YouTube changes. If reporting a bug, include your iOS version, script version and whether other scripts are enabled.

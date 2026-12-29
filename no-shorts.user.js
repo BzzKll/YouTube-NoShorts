@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         No Shorts
 // @description  Hides YouTube Shorts and opens any Shorts link in the normal player. Also removes the app banner.
-// @version      1.1.2
+// @version      1.1.3
 // @updateURL    https://raw.githubusercontent.com/BzzKll/YouTube-NoShorts/main/no-shorts.user.js
 // @match        https://www.youtube.com/*
 // @match        https://m.youtube.com/*
@@ -66,13 +66,9 @@
     '[role="tab"]',
   ].join(',');
 
-  function hideLabelled() {
-    document.querySelectorAll(LABELLED).forEach((el) => {
-      const isShorts = el.textContent.trim().toLowerCase() === 'shorts';
-      // YouTube reuses elements, so un-hide one if its label changes.
-      if (isShorts) el.setAttribute('data-no-shorts-hidden', '');
-      else el.removeAttribute('data-no-shorts-hidden');
-    });
+  function checkLabel(el) {
+    // YouTube reuses elements, so un-hide one if its label changes.
+    el.toggleAttribute('data-no-shorts-hidden', el.textContent.trim().toLowerCase() === 'shorts');
   }
 
   // ---- 3. Send Shorts links to the normal player -------------------------
@@ -109,33 +105,46 @@
 
   // ---- 4. Remove the tag that makes Safari show the "get the app" banner ---
   // Safari draws that banner itself, so this has to happen as early as possible.
-  function removeAppBanner() {
-    document.querySelectorAll('meta[name="apple-itunes-app"]').forEach((el) => el.remove());
+  const BANNER = 'meta[name="apple-itunes-app"]';
+  let lastUrl;
+  function navigate() {
+    lastUrl = location.href;
+    redirectIfShort();
   }
 
-  // ---- Run now, then keep up as YouTube loads more -----------------------
   function tick() {
-    removeAppBanner();
+    document.querySelectorAll(BANNER).forEach((el) => el.remove());
     addStyle();
-    redirectIfShort();
-    hideLabelled();
+    navigate();
+    document.querySelectorAll(LABELLED).forEach(checkLabel);
   }
 
   tick();
   document.addEventListener('DOMContentLoaded', tick);
+  document.addEventListener('yt-navigate-finish', tick);
   window.addEventListener('popstate', tick);
+  window.addEventListener('pageshow', navigate);
+  window.navigation?.addEventListener('currententrychange', navigate);
 
-  let queued = false;
-  new MutationObserver(() => {
-    removeAppBanner();
-    if (queued) return;
-    queued = true;
-    setTimeout(() => {
-      queued = false;
-      tick();
-    }, 200);
-  }).observe(document, { childList: true, subtree: true });
-
-  // Backup check, since YouTube changes pages without a full reload.
-  setInterval(redirectIfShort, 500);
+  // Also catch in-page navigation on older Safari. Limit work to changed
+  // tabs and new subtrees instead of scanning the whole page on a timer.
+  const candidates = LABELLED + ',' + BANNER;
+  function checkElement(el) {
+    if (el.matches(BANNER)) el.remove();
+    else checkLabel(el);
+  }
+  new MutationObserver((records) => {
+    if (lastUrl !== location.href) navigate();
+    addStyle();
+    for (const record of records) {
+      const target = record.target.nodeType === 1 ? record.target : record.target.parentElement;
+      const tab = target?.closest(LABELLED);
+      if (tab) checkLabel(tab);
+      for (const node of record.addedNodes) {
+        if (node.nodeType !== 1) continue;
+        if (node.matches(candidates)) checkElement(node);
+        node.querySelectorAll(candidates).forEach(checkElement);
+      }
+    }
+  }).observe(document, { childList: true, characterData: true, subtree: true });
 })();
