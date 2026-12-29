@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Mini Player
 // @description  Swipe down on a YouTube video to shrink it and keep watching while you browse.
-// @version      1.3.0
+// @version      1.3.1
 // @updateURL    https://raw.githubusercontent.com/BzzKll/YouTube-NoShorts/main/mini-player.user.js
 // @match        https://m.youtube.com/*
 // @run-at       document-end
@@ -157,18 +157,20 @@
   function dismissWatch(restore = true) {
     if (!watch) return;
     const current = watch;
+    // Removing a focused frame can scroll its parent. Keep the position the
+    // user reached while browsing with the player in the corner.
+    const y = page.getAttribute('data-mini-watch') === 'full' ? current.homeY : window.scrollY;
     clearTimeout(current.timeout);
     current.resize?.disconnect();
     watchDoc()?.dispatchEvent(new Event('yt-suite-user-pause'));
     video()?.pause();
-    const wasFull = page.getAttribute('data-mini-watch') === 'full';
     if (restore && location.pathname === '/watch') setWatchAddress(current.home);
     watch = null;
     current.shell.remove();
     page.removeAttribute('data-mini-watch');
-    if (wasFull && location.href === current.home) window.scrollTo(0, current.homeY);
     setMode(null);
     releaseFeedMute();
+    if (location.href === current.home) window.scrollTo(0, y);
   }
 
   function bindWatch(current) {

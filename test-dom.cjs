@@ -155,7 +155,8 @@ async function refreshCheck() {
   minimizeWatch();
   check(win.scrollY === nextScroll, 'expand then minimize lost scroll position');
   cover.querySelector('button:last-child').click();
-  check(!watchFrame.isConnected && win.scrollY === nextScroll, 'closing changed Home');
+  check(!watchFrame.isConnected, 'X left the watch frame connected, mode ' + home.documentElement.dataset.miniWatch);
+  check(win.scrollY === nextScroll, 'X changed scroll from ' + nextScroll + ' to ' + win.scrollY);
   check(home.querySelector('#selection') === original && win.location.pathname === '/', 'close replaced recommendations');
   const manualReload = loaded(tab);
   win.location.reload();
