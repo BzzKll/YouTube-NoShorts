@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Mini Player
 // @description  Swipe down on a YouTube video to shrink it and keep watching while you browse.
-// @version      1.4.0
+// @version      1.4.1
 // @updateURL    https://raw.githubusercontent.com/BzzKll/YouTube-NoShorts/main/mini-player.user.js
 // @match        https://m.youtube.com/*
 // @run-at       document-start
@@ -142,17 +142,92 @@
     playButton.textContent = video()?.paused === false ? '❚❚' : '▶';
   }
 
-  function mutePreview(v) {
-    if (!watch || v?.localName !== 'video') return;
-    if (!feedMute.has(v)) {
-      for (const old of feedMute.keys()) if (!old.isConnected) feedMute.delete(old);
-      feedMute.set(v, v.muted);
+  // Stop feed playback rather than borrowing its mute state. Keep the
+  // original thumbnail visible even if YouTube leaves its preview mounted.
+  const previewStyle = `
+    video[data-mini-preview-stopped] { visibility: hidden !important; }
+    [data-mini-preview-surface] {
+      background: var(--mini-preview-thumbnail, transparent) center / cover no-repeat !important;
     }
-    if (!v.muted) v.muted = true;
+    [data-mini-preview-surface] * { visibility: hidden !important; }
+  `;
+  const stoppedPreviews = new Map();
+  const previewDocs = new WeakSet();
+
+  function stopPreview(v, doc) {
+    if (v?.localName !== 'video' || (v.paused && !v.currentTime && !stoppedPreviews.has(v))) return;
+    const playing = !v.paused;
+    if (playing) v.pause();
+    if ((playing || !stoppedPreviews.has(v)) && v.currentTime > 0 && v.readyState > 0) {
+      try { v.currentTime = 0; } catch (_) {} // A live or unseekable preview.
+    }
+    if (stoppedPreviews.has(v)) return;
+    // Only hide the preview player, not the surrounding card or its links.
+    const card = v.closest(CARD);
+    const image = card?.querySelector('img[src*="/vi/"], img[src*="/vi_webp/"], .media-item-thumbnail-container img, yt-thumbnail-view-model img');
+    const thumb = v.poster || image?.currentSrc || image?.src;
+    const surface = v.closest('.html5-video-player, ytm-inline-playback-player, ytm-video-preview') ||
+      (thumb && v.parentElement?.childElementCount === 1 ? v.parentElement : null);
+    if (surface) {
+      const nativeImage = surface.querySelector('.ytp-cued-thumbnail-overlay-image');
+      const background = nativeImage && nativeImage.ownerDocument.defaultView.getComputedStyle(nativeImage).backgroundImage;
+      if (thumb || (background && background !== 'none')) {
+        surface.style.setProperty('--mini-preview-thumbnail', thumb ? 'url(' + JSON.stringify(thumb) + ')' : background);
+      }
+      surface.setAttribute('data-mini-preview-surface', '');
+    }
+    v.setAttribute('data-mini-preview-stopped', '');
+    stoppedPreviews.set(v, { doc, surface });
   }
-  for (const name of ['play', 'playing', 'volumechange']) {
-    document.addEventListener(name, (event) => mutePreview(event.target), true);
+
+  function releasePreview(v, surface) {
+    v.removeAttribute('data-mini-preview-stopped');
+    if (surface && ![...stoppedPreviews].some(([other, entry]) => other !== v && entry.surface === surface)) {
+      surface.removeAttribute('data-mini-preview-surface');
+      surface.style.removeProperty('--mini-preview-thumbnail');
+    }
+    stoppedPreviews.delete(v);
   }
+
+  function releasePreviews(doc) {
+    for (const [v, entry] of stoppedPreviews) {
+      if (!v.isConnected || entry.doc === doc) releasePreview(v, entry.surface);
+    }
+  }
+
+  function stopPreviews(doc) {
+    if (!doc) return;
+    for (const [v, entry] of stoppedPreviews) {
+      if (!v.isConnected) releasePreview(v, entry.surface);
+    }
+    doc.querySelectorAll('video').forEach(v => stopPreview(v, doc));
+  }
+
+  function bindPreviews(doc, active, browsing) {
+    if (previewDocs.has(doc)) return;
+    previewDocs.add(doc);
+    const css = doc.createElement('style');
+    css.textContent = previewStyle;
+    (doc.head || doc.documentElement).appendChild(css);
+    for (const name of ['play', 'playing']) {
+      doc.addEventListener(name, event => {
+        const v = event.target;
+        if (active()) stopPreview(v, doc);
+        else if (stoppedPreviews.has(v)) {
+          if (browsing()) stopPreview(v, doc);
+          else releasePreview(v, stoppedPreviews.get(v).surface);
+        }
+      }, true);
+    }
+    // A queued autoplay from the old preview must not restart after X.
+    // Let native previews work again on the next real browsing gesture.
+    for (const name of ['touchstart', 'pointermove', 'wheel', 'keydown']) {
+      doc.addEventListener(name, event => {
+        if (event.isTrusted !== false && !active()) releasePreviews(doc);
+      }, { capture: true, passive: true });
+    }
+  }
+  bindPreviews(document, () => Boolean(watch), () => location.pathname === '/' || location.pathname === '/feed/home');
 
   // Some mobile layouts scroll a container inside the document. Keep its
   // position as well as the window offset, including after a second expand.
@@ -183,11 +258,11 @@
     current.resize?.disconnect();
     watchDoc()?.dispatchEvent(new Event('yt-suite-user-pause'));
     video()?.pause();
+    stopPreviews(document);
     watch = null;
     current.shell.remove();
     page.removeAttribute('data-mini-watch');
     setMode(null);
-    releaseFeedMute();
     if (restore) restorePosition(current);
   }
 
@@ -243,6 +318,7 @@
     // A previous direct link can still have a hidden fallback feed.
     if (feed) {
       quietFeed();
+      releasePreviews(feedPage());
       feed.remove();
       feed = feedReady = null;
       setMode(null);
@@ -260,7 +336,7 @@
       shell, frame, href, source, home: location.href, position: rememberPosition(source),
     };
     document.dispatchEvent(new Event('yt-suite-user-pause'));
-    document.querySelectorAll('video').forEach(mutePreview);
+    stopPreviews(document);
     page.setAttribute('data-mini-watch', 'full');
     frame.addEventListener('load', () => bindWatch(current));
     current.timeout = setTimeout(() => {
@@ -495,6 +571,7 @@
 
   function shrink() {
     if (watch) {
+      stopPreviews(document);
       const doc = watchDoc();
       doc.documentElement.setAttribute('data-watch-small', '');
       page.setAttribute('data-mini-watch', 'small');
@@ -597,11 +674,11 @@
 
   function close() {
     if (watch) { dismissWatch(); return; }
+    quietFeed();
     setMode('closed');
     watchDoc()?.dispatchEvent(new Event('yt-suite-user-pause'));
     const v = video();
     if (v) v.pause();
-    releaseFeedMute();
     closedUrl = null;
     syncClosedUrl();
     scheduleFeed();
@@ -616,21 +693,8 @@
     }
   };
 
-  // Own only the temporary mute that keeps a minimized video audible.
-  // Once the mini player is closed, the visible feed is normal browsing again.
-  const feedMute = new Map();
-  function releaseFeedMute(keep = []) {
-    for (const [v, prior] of feedMute) {
-      if (keep.includes(v)) continue;
-      if (v.muted !== prior) v.muted = prior;
-      feedMute.delete(v);
-    }
-  }
-
   function quietFeed() {
-    const doc = feedPage();
-    if (doc) doc.querySelectorAll('video').forEach((v) => v.pause());
-    releaseFeedMute();
+    stopPreviews(feedPage());
   }
 
   // Turns a link into a normal video link, or null if it isn't a video
@@ -675,6 +739,8 @@
   function catchTaps(doc) {
     if (feedReady === doc) return;
     feedReady = doc;
+    bindPreviews(doc, () => feedPage() === doc && mode() !== 'closed',
+      () => feedPage() === doc && mode() === 'closed');
     doc.addEventListener('click', (event) => {
       const a = event.target.closest && event.target.closest('a[href]');
       const link = a && videoLink(a.href);
@@ -699,19 +765,13 @@
         if (tab.textContent.trim() === 'Shorts') tab.setAttribute('data-no-shorts-hidden', '');
       });
     }
-    // Suppress previews only while the mini player is actually visible.
-    // Do not keep resetting the feed's native volume button after closing it.
-    const previews = mode() === 'on' ? Array.from(doc.querySelectorAll('video')) : [];
-    releaseFeedMute(previews);
-    for (const v of previews) {
-      if (!feedMute.has(v)) feedMute.set(v, v.muted);
-      if (!v.muted) v.muted = true;
-    }
+    if (mode() === 'on') stopPreviews(doc);
     if (savedHome) return;
     // In case the feed opened a video by itself
     const link = videoLink(feed.contentWindow.location.href);
     if (link) {
       quietFeed();
+      releasePreviews(feedPage());
       feed.remove();
       feed = null;
       openVideo(link);
@@ -726,6 +786,7 @@
       setMode(null); // you used the back button, so tidy up
       quietFeed();
       if (savedHome) {
+        releasePreviews(feedPage());
         feed.remove();
         savedHome = feed = feedReady = null;
       }

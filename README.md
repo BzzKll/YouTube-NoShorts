@@ -11,7 +11,7 @@ Install only No Shorts if you want a less distracting YouTube experience, or com
 | [No Shorts](no-shorts.user.js) | Hides Shorts, opens Shorts links in the normal player, and tries to remove the "get the app" banner. | 1.1.4 | [Download](https://raw.githubusercontent.com/BzzKll/YouTube-NoShorts/main/no-shorts.user.js) |
 | [My Ad Block](my-ad-block.user.js) | Attempts to remove video ads, ad boxes, Playables and community posts. | 2.2.1 | [Download](https://raw.githubusercontent.com/BzzKll/YouTube-NoShorts/main/my-ad-block.user.js) |
 | [No Trackers](no-trackers.user.js) | Blocks many of YouTube's ad trackers and activity logs. Your watch history still works. | 1.0.3 | [Download](https://raw.githubusercontent.com/BzzKll/YouTube-NoShorts/main/no-trackers.user.js) |
-| [Mini Player](mini-player.user.js) | Swipe down to shrink a video and keep browsing YouTube. | 1.4.0 | [Download](https://raw.githubusercontent.com/BzzKll/YouTube-NoShorts/main/mini-player.user.js) |
+| [Mini Player](mini-player.user.js) | Swipe down to shrink a video and keep browsing YouTube. | 1.4.1 | [Download](https://raw.githubusercontent.com/BzzKll/YouTube-NoShorts/main/mini-player.user.js) |
 | [Floating Video](floating-video.user.js) | Keeps a video playing in a floating window when you leave Safari. Includes music videos. | 1.3.1 | [Download](https://raw.githubusercontent.com/BzzKll/YouTube-NoShorts/main/floating-video.user.js) |
 | [Background Audio](background-audio.user.js) | Attempts to keep audio playing even when your iPhone screen is turned off. | 1.2.3 | [Download](https://raw.githubusercontent.com/BzzKll/YouTube-NoShorts/main/background-audio.user.js) |
 
@@ -99,6 +99,7 @@ If you'd rather update by hand, download the ZIP again and choose **Replace** wh
 ### Playback and performance changes
 
 - My Ad Block 2.2.0 checks for ads when the player changes. It uses YouTube’s visible, enabled Skip button and never seeks to the end of the video. If an ad gets through with no Skip button, it may play muted until the break ends.
+- Mini Player 1.4.1 stops and resets playing Home previews when you select a video, restoring their static thumbnails instead of temporarily muting them. Previews can play normally again when you continue browsing after closing the video.
 - Mini Player 1.4.0 handles mobile taps on Home thumbnails and titles. The address stays on Home while a video plays above the feed. Use YouTube's Share button for the video link.
 - If YouTube opens a separate watch page, Mini Player tries to recover up to 160 loaded recommendations and your approximate position. It passes video IDs, titles and position through this tab's session storage, reads them once for the matching video and ignores transfers older than 90 seconds. This fallback shows clickable cards without live previews. Tap “Load live Home feed” at the bottom or close the player and pull to refresh for new recommendations. A direct link or missing saved list can still open a fresh feed.
 - Update all installed scripts together. The other five scripts now recognize the watch frame Mini Player creates on m.youtube.com. Each feature still has its own switch.
