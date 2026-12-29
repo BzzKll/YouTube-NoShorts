@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Mini Player
 // @description  Swipe down on a YouTube video to shrink it and keep watching while you browse.
-// @version      1.2.0
+// @version      1.2.1
 // @updateURL    https://raw.githubusercontent.com/BzzKll/YouTube-NoShorts/main/mini-player.user.js
 // @match        https://m.youtube.com/*
 // @run-at       document-end
@@ -125,12 +125,42 @@
     quietFeed();
   }
 
+  // Safari reloads the top-level URL, even when the feed covers the tab.
+  // Replace the watch entry without rebuilding the feed or losing scroll.
+  let closedUrl = null;
+  function feedAddress() {
+    try {
+      const url = new URL(feed.contentWindow.location.href);
+      if (url.origin === location.origin &&
+          /^\/(?:$|feed(?:\/|$)|results\/?$|playlist\/?$|@|channel\/|c\/|user\/)/.test(url.pathname)) {
+        return url.href;
+      }
+    } catch (_) {
+      // The frame may still be loading or may have left YouTube.
+    }
+    return location.origin + '/';
+  }
+
+  function syncClosedUrl() {
+    const href = feedAddress();
+    if (closedUrl === href) return;
+    closedUrl = href;
+    try {
+      // The old history state belongs to the video, including its playlist.
+      window.history.replaceState(null, '', href);
+    } catch (_) {
+      location.replace(href);
+    }
+  }
+
   function close() {
-    setMode('closed'); // the feed stays put, so you don't lose your place
+    setMode('closed');
     document.dispatchEvent(new Event('yt-suite-user-pause'));
     const v = video();
     if (v) v.pause();
     releaseFeedMute();
+    closedUrl = null;
+    syncClosedUrl();
     scheduleFeed();
   }
 
@@ -171,6 +201,13 @@
   }
 
   function openVideo(link) {
+    if (mode() === 'closed') {
+      // The hidden watch page still has its old player. Start the selected
+      // video from the feed, even if the user chose the same video again.
+      quietFeed();
+      location.assign(link);
+      return;
+    }
     const same = new URLSearchParams(link.split('?')[1]).get('v') === new URLSearchParams(location.search).get('v');
     expand();
     if (same) {
@@ -236,14 +273,19 @@
   function updateFeed() {
     feedTimer = null;
     if (mode() !== 'on' && mode() !== 'closed') return;
-    if (!watching() || !player()) {
+    const closed = mode() === 'closed';
+    if (closed ? location.href !== closedUrl : !watching() || !player()) {
       setMode(null); // you used the back button, so tidy up
       quietFeed();
       return;
     }
-    const v = video();
-    const icon = v && !v.paused ? '❚❚' : '▶';
-    if (playButton.textContent !== icon) playButton.textContent = icon;
+    if (closed) {
+      syncClosedUrl();
+    } else {
+      const v = video();
+      const icon = v && !v.paused ? '❚❚' : '▶';
+      if (playButton.textContent !== icon) playButton.textContent = icon;
+    }
     try {
       lookAfterFeed();
     } finally {

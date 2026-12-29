@@ -107,14 +107,21 @@ function setup(order=files, url="https://m.youtube.com/watch?v=test") {
   class XHR {open(){} send(){} dispatchEvent(){}}
   class Img {get src(){return this._src} set src(v){this._src=v}}
   const location=new URL(url);
-  location.assign=location.replace=()=>{};
-  const window={document,location,addEventListener:(n,cb)=>on('window',n,cb),fetch:(url)=>Promise.resolve(new Response('{"original":true}')),scrollTo(){},scrollY:0};
+  const navigations=[];
+  function go(method,href){
+    location.href=new URL(href,location.href).href;
+    navigations.push({method,href:location.href});
+  }
+  location.assign=href=>go('assign',href);
+  location.replace=href=>go('replace',href);
+  const history={replaceState:(_state,_title,href)=>go('replaceState',href)};
+  const window={document,location,history,addEventListener:(n,cb)=>on('window',n,cb),fetch:(url)=>Promise.resolve(new Response('{"original":true}')),scrollTo(){},scrollY:0};
   const sandbox={window,document,Document:Doc,location,console,Date:DateMock,URL,URLSearchParams,Response,XMLHttpRequest:XHR,HTMLImageElement:Img,navigator:{sendBeacon:()=>false},Event:class{constructor(type){this.type=type}},MutationObserver:Observer,clearTimeout:cancel,setTimeout:schedule,setInterval:(cb,ms)=>schedule(cb,ms,true),getComputedStyle:()=>({backgroundColor:'white',visibility:'visible',opacity:'1',pointerEvents:'auto'})};
   ctx=vm.createContext(sandbox);
   for(const n of order)vm.runInContext(src[n],ctx,{filename:n});
   emit('DOMContentLoaded',document,'document');
   const advance=(ms)=>{const end=time+ms;for(;;){tasks.sort((a,b)=>a.when-b.when);if(!tasks.length||tasks[0].when>end)break;const t=tasks.shift();time=t.when;timerCalls++;t.cb();if(t.repeat){t.when+=t.delay;tasks.push(t)}}time=end;};
-  return {document,window,root,short,ctx,advance,emit,location,preview,container,notify,movie,skip,
+  return {document,window,navigations,root,short,ctx,advance,emit,location,preview,container,notify,movie,skip,
     feedDoc,timerCalls:()=>timerCalls,clicks:()=>skipClicks,previewAd:s=>{previewAd=s},video:()=>main,newVideo:()=>{main=new Video();emit('loadstart',main,'document');return main},ad:s=>{ad=s;notify(movie,'class')},hide:s=>{hidden=s;emit('visibilitychange',document);emit('webkitvisibilitychange',document)},nativeHidden:()=>Doc.prototype.__lookupGetter__('hidden').call(document)};
 }
 let passed=0;
@@ -297,6 +304,68 @@ await test('mini feed respects the independent No Shorts switch',()=>{
    assert.equal(prevented,enabled);
    if(enabled)assert.equal(h.document.body.children.at(-1).href,'/watch?v=example');
  }
+});
+function swipeDown(h,el) {
+ h.emit('touchstart',el,'document',{touches:[{clientX:5,clientY:5}]});
+ h.emit('touchmove',el,'document',{touches:[{clientX:5,clientY:145}]});
+ h.emit('touchend',el,'document');
+}
+function minimize(h) {
+ h.video().play();
+ swipeDown(h,h.container);
+ assert.equal(h.location.pathname,'/watch');
+ assert.equal(h.root.getAttribute('data-mini'),'on');
+ return h.document.getElementById('mini-feed');
+}
+for(const action of ['X','swipe']) {
+ await test(action+' close preserves Home feed and leaves a reloadable Home URL',()=>{
+   const h=setup(files,'https://m.youtube.com/watch?v=previous&list=queue&t=20#start');
+   const frame=minimize(h);
+   frame.contentWindow.scrollY=470;
+   h.advance(500);
+   const cover=h.document.getElementById('mini-cover');
+   if(action==='X')cover.children[1].click();else swipeDown(h,cover);
+   assert.equal(h.location.href,'https://m.youtube.com/');
+   assert.equal(h.video().paused,true);
+   h.advance(3100);
+   assert.equal(h.root.getAttribute('data-mini'),'closed');
+   assert.equal(frame.contentWindow.scrollY,470);
+   assert.equal(frame.isConnected,true);
+   assert.deepEqual(h.navigations,[{method:'replaceState',href:'https://m.youtube.com/'}]);
+   const refreshed=setup(files,h.location.href);
+   assert.equal(refreshed.document.querySelector('#player-container-id'),null);
+   assert.equal(refreshed.video().playCalls,0);
+ });
+}
+await test('closing on a search feed keeps the visible destination and a new video opens normally',()=>{
+ const h=setup(['mini-player']);let click;
+ h.feedDoc.addEventListener=(name,fn)=>{if(name==='click')click=fn};
+ const frame=minimize(h);
+ frame.contentWindow.location.href='https://m.youtube.com/results?search_query=bikes';
+ h.advance(250);
+ h.document.getElementById('mini-cover').children[1].click();
+ assert.equal(h.location.href,frame.contentWindow.location.href);
+ h.advance(1500);
+ click({target:{closest:()=>({href:'https://m.youtube.com/watch?v=next'})},preventDefault(){},stopImmediatePropagation(){}});
+ assert.equal(h.location.href,'https://m.youtube.com/watch?v=next');
+ assert.equal(h.video().playCalls,1);
+});
+await test('immediate close during frame load falls back to Home, even if history is unavailable',()=>{
+ const h=setup(['mini-player']);const frame=minimize(h);
+ frame.contentWindow.location.href='about:blank';
+ h.window.history.replaceState=()=>{throw new Error('unavailable')};
+ h.document.getElementById('mini-cover').children[1].click();
+ assert.deepEqual(h.navigations,[{method:'replace',href:'https://m.youtube.com/'}]);
+});
+await test('expand and pause retain the watch URL while closing with an inaccessible feed uses Home',()=>{
+ const h=setup(['mini-player']),frame=minimize(h),cover=h.document.getElementById('mini-cover');
+ cover.children[0].click();cover.click();
+ assert.equal(h.location.href,'https://m.youtube.com/watch?v=test');
+ assert.equal(h.navigations.length,0);
+ minimize(h);
+ Object.defineProperty(frame.contentWindow,'location',{get(){throw new Error('cross origin')}});
+ cover.children[1].click();
+ assert.equal(h.location.href,'https://m.youtube.com/');
 });
 console.log(passed+' simulated checks passed.');
 })().catch(e=>{console.error(e);process.exitCode=1;});

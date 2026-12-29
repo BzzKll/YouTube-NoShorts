@@ -79,3 +79,81 @@ try {
 } finally {
   fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3 });
 }
+
+// Use an actual history entry and reload. The outer test page stays open so
+// Chrome can report the result after the simulated watch tab navigates.
+async function refreshCheck() {
+  const tab = document.getElementById('tab');
+  function check(ok, message) { if (!ok) throw new Error(message); }
+  const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+  function loaded(frame) {
+    return new Promise(resolve => frame.addEventListener('load', resolve, { once: true }));
+  }
+  const watch = loaded(tab);
+  tab.src = '/watch?v=previous&list=queue';
+  await watch;
+  const win = tab.contentWindow;
+  const doc = tab.contentDocument;
+  const player = doc.querySelector('#player-container-id');
+  function touch(name, y) {
+    const event = new win.Event(name, { bubbles: true, cancelable: true });
+    Object.defineProperty(event, 'touches', { value: [{clientX: 10, clientY: y, identifier: 1}] });
+    player.dispatchEvent(event);
+  }
+  touch('touchstart', 10);
+  touch('touchmove', 140);
+  touch('touchend', 140);
+  const feed = doc.getElementById('mini-feed');
+  check(feed, 'minimize failed');
+  await loaded(feed);
+  feed.contentWindow.scrollTo(0, 300);
+  const scroll = feed.contentWindow.scrollY;
+  check(scroll > 0, 'feed did not scroll');
+  doc.querySelector('#mini-cover button:last-child').click();
+  await wait(1100);
+  check(win.location.href === location.origin + '/', 'closed tab kept watch address');
+  check(doc.documentElement.dataset.mini === 'closed', 'closed feed disappeared');
+  check(feed.contentWindow.scrollY === scroll, 'close lost feed scroll position');
+  const reload = loaded(tab);
+  win.location.reload();
+  await reload;
+  check(tab.contentDocument.querySelector('#home'), 'reload reopened the watch page');
+  document.body.dataset.result = 'passed';
+}
+
+async function testRefresh() {
+  const http = require('node:http');
+  const { execFile } = require('node:child_process');
+  const run = require('node:util').promisify(execFile);
+  const mini = fs.readFileSync(path.join(__dirname, 'mini-player.user.js'), 'utf8');
+  const server = http.createServer((req, res) => {
+    res.writeHead(200, { 'Content-Type': 'text/html', 'Cache-Control': 'no-store' });
+    if (req.url === '/case') {
+      res.end(`<!doctype html><iframe id="tab" width="400" height="700"></iframe>
+        <script>(${refreshCheck})().catch(e => document.body.dataset.failure = e.message);</script>`);
+    } else if (req.url.startsWith('/watch?')) {
+      res.end(`<!doctype html><div id="player-container-id"><video></video></div><script>${mini}</script>`);
+    } else if (req.url === '/') {
+      res.end('<!doctype html><div id="home" style="height:3000px">Home</div>');
+    } else res.end();
+  });
+  const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'mini-refresh-'));
+  try {
+    await new Promise((resolve, reject) => {
+      server.once('error', reject);
+      server.listen(0, '127.0.0.1', resolve);
+    });
+    const { stdout } = await run(process.env.CHROME_BIN || 'google-chrome', [
+      '--headless', '--disable-background-networking', '--disable-gpu',
+      '--user-data-dir=' + profile, '--virtual-time-budget=6000', '--dump-dom',
+      'http://127.0.0.1:' + server.address().port + '/case',
+    ], { timeout: 45000 });
+    const body = stdout.match(/<body[^>]*>/)?.[0] || 'No body';
+    if (!body.includes('data-result="passed"')) throw new Error('Reload check failed. ' + body);
+    console.log('PASS local Chrome minimize, close and reload');
+  } finally {
+    server.close();
+    fs.rmSync(profile, { recursive: true, force: true, maxRetries: 3 });
+  }
+}
+testRefresh().catch(error => { console.error(error); process.exitCode = 1; });
