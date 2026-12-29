@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         No Shorts
 // @description  Hides YouTube Shorts and opens any Shorts link in the normal player. Also removes the app banner.
-// @version      1.1.4
+// @version      1.1.5
 // @updateURL    https://raw.githubusercontent.com/BzzKll/YouTube-NoShorts/main/no-shorts.user.js
 // @match        https://www.youtube.com/*
 // @match        https://m.youtube.com/*
@@ -86,7 +86,14 @@
     if (!/(^|\.)youtube\.com$/.test(url.hostname)) return null;
     if (!/^\/shorts(\/|$)/.test(url.pathname)) return null;
     const id = url.pathname.split('/')[2];
-    return id ? `${url.origin}/watch?v=${encodeURIComponent(id)}` : `${url.origin}/`;
+    if (!id) return url.origin + '/';
+    // Retain the playback offset without forwarding tracking or a second video ID.
+    const offset = url.searchParams.get('t') || url.searchParams.get('start') ||
+      new URLSearchParams(url.hash.slice(1)).get('t');
+    const watch = new URL('/watch', url.origin);
+    watch.searchParams.set('v', id);
+    if (offset) watch.searchParams.set('t', offset);
+    return watch.href;
   }
 
   function redirectIfShort() {
@@ -97,8 +104,15 @@
   document.addEventListener(
     'click',
     (event) => {
-      const link = event.target.closest && event.target.closest('a[href*="/shorts"]');
-      const target = link && normalUrl(link.href);
+      // Let the browser handle modified clicks and other browsing contexts.
+      // A Shorts page opened in a new tab will redirect there on load.
+      if (event.defaultPrevented || event.button > 0 || event.metaKey ||
+          event.ctrlKey || event.shiftKey || event.altKey) return;
+      const link = event.target.closest?.('a[href*="/shorts"]');
+      if (!link || link.hasAttribute('download')) return;
+      const context = link.getAttribute('target');
+      if (context && context.toLowerCase() !== '_self') return;
+      const target = normalUrl(link.href);
       if (!target) return;
       event.preventDefault();
       event.stopImmediatePropagation();
@@ -142,8 +156,10 @@
     addStyle();
     for (const record of records) {
       const target = record.target.nodeType === 1 ? record.target : record.target.parentElement;
-      const tab = target?.closest(LABELLED);
-      if (tab) checkLabel(tab);
+      // A reused chip can sit inside a tab. Both can carry our hidden flag.
+      for (let tab = target?.closest(LABELLED); tab; tab = tab.parentElement?.closest(LABELLED)) {
+        checkLabel(tab);
+      }
       for (const node of record.addedNodes) {
         if (node.nodeType !== 1) continue;
         if (node.matches(candidates)) checkElement(node);

@@ -20,6 +20,49 @@ async function exercise() {
   check(document.getElementById('mini-cover'), 'mini player missing');
   check(window.__ytUserscriptsVisibility_v2?.policies.size === 2, 'shared visibility missing');
   check(!document.querySelector('meta[name="apple-itunes-app"]'), 'app banner metadata remains');
+  // Synthetic desktop and mobile examples. Check computed styles, including
+  // the parent containers, so hidden ordinary items also fail the test.
+  function visible(element) {
+    for (let node = element; node; node = node.parentElement) {
+      if (getComputedStyle(node).display === 'none') return false;
+    }
+    return true;
+  }
+  for (const item of document.querySelectorAll('[data-case]')) {
+    check(visible(item) === (item.dataset.case === 'keep'), 'unexpected visibility of ' + item.id);
+  }
+  const nested = document.querySelector('#outer-tab');
+  const chip = nested.firstElementChild;
+  check(!visible(nested) && !visible(chip), 'nested Shorts label visible');
+  chip.firstChild.data = 'Playlists';
+  await wait(10);
+  check(visible(nested) && visible(chip), 'reused nested tab stayed hidden');
+  chip.textContent = 'Shorts';
+  await wait(10);
+  check(!visible(nested) && !visible(chip), 'nested label not hidden after reuse');
+
+  const reused = document.querySelector('#mobile-short');
+  reused.firstElementChild.href = '/watch?v=regular';
+  check(visible(reused), 'recycled regular Home video hidden');
+  const late = document.createElement('ytm-compact-video-renderer');
+  late.innerHTML = '<a href="/shorts/late">New result</a>';
+  document.body.append(late);
+  check(!visible(late), 'late search Short still visible');
+  late.firstElementChild.href = '/watch?v=another';
+  check(visible(late), 'ordinary search result hidden after reuse');
+
+  // Stop at the anchor so no actual tab or network request is made.
+  const share = document.querySelector('#shared-link');
+  for (const modifier of ['metaKey', 'ctrlKey']) {
+    let reached = false;
+    share.addEventListener('click', event => {
+      reached = !event.defaultPrevented;
+      event.preventDefault();
+    }, { once: true });
+    share.firstElementChild.dispatchEvent(new MouseEvent('click',
+      { bubbles: true, cancelable: true, [modifier]: true }));
+    check(reached, modifier + ' click taken over by the userscript');
+  }
   const tab = document.querySelector('[role=tab]');
   check(getComputedStyle(tab).display === 'none', 'Shorts tab still visible');
   tab.firstChild.data = 'Videos';
@@ -52,6 +95,21 @@ const html = `<!doctype html><html><head>
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
 <meta name="apple-itunes-app" content="test"></head><body>
 <div role="tab">Shorts</div><video id="preview"></video>
+<yt-tab-shape id="outer-tab"><span role="tab">Shorts</span></yt-tab-shape>
+<ytm-reel-shelf-renderer id="mobile-shelf" data-case="hide">Shorts</ytm-reel-shelf-renderer>
+<ytm-rich-item-renderer id="mobile-short" data-case="hide"><a href="/shorts/one">Clip</a></ytm-rich-item-renderer>
+<ytm-video-with-context-renderer id="mobile-search" data-case="hide"><a href="/shorts/two">Clip</a></ytm-video-with-context-renderer>
+<ytd-rich-shelf-renderer id="desktop-shelf" data-case="hide" is-shorts>Shorts</ytd-rich-shelf-renderer>
+<ytd-video-renderer id="desktop-search" data-case="hide"><a id="thumbnail" href="/shorts/three">Clip</a></ytd-video-renderer>
+<ytd-rich-item-renderer id="desktop-subscription" data-case="hide"><a href="/shorts/four">Clip</a></ytd-rich-item-renderer>
+<ytm-rich-section-renderer>
+  <ytm-rich-item-renderer id="regular-video" data-case="keep"><a href="/watch?v=normal">Shorts explained</a></ytm-rich-item-renderer>
+  <ytm-rich-item-renderer id="playlist" data-case="keep"><a href="/playlist?list=list">Playlist</a></ytm-rich-item-renderer>
+</ytm-rich-section-renderer>
+<ytd-rich-item-renderer id="channel" data-case="keep"><a href="/@creator">Creator channel</a></ytd-rich-item-renderer>
+<ytd-video-renderer id="regular-search" data-case="keep"><a href="/watch?v=long">Full video</a></ytd-video-renderer>
+<ytm-pivot-bar-item-renderer id="subscriptions" data-case="keep">Subscriptions</ytm-pivot-bar-item-renderer>
+<a id="shared-link" href="https://www.youtube.com/shorts/demo?t=20"><span>Shared clip</span></a>
 <div id="player-container-id"><div id="movie_player" class="html5-video-player">
 <video class="html5-main-video"></video><button class="ytp-skip-ad-button" disabled>Skip</button>
 </div></div>
