@@ -1,4 +1,4 @@
-# Safari Userscripts
+# YouTube-NoShorts
 
 Using a free Safari extension called Userscripts, you can make YouTube behave more like its native app, with features such as floating videos and a mini player, while also enjoying ad-free viewing and background audio playback with your screen off—features typically associated with YouTube Premium.
 
