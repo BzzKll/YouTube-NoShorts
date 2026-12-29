@@ -1,6 +1,6 @@
 # Safari Userscripts
 
-Scripts that remove Shorts, ads and clutter from YouTube in Safari on iPhone. Use all of them or only the ones you want.
+Using a free Safari extension called Userscripts, you can make YouTube behave more like its native app, with features such as floating videos and a mini player, while also enjoying ad-free viewing and background audio playback with your screen off—features typically associated with YouTube Premium.
 
 | Script | What it does |
 | --- | --- |
@@ -9,7 +9,7 @@ Scripts that remove Shorts, ads and clutter from YouTube in Safari on iPhone. Us
 | [No Trackers](no-trackers.user.js) | Blocks many of YouTube's ad trackers and activity logs. Your watch history still works. |
 | [Mini Player](mini-player.user.js) | Swipe down to shrink a video and keep browsing YouTube. |
 | [Floating Video](floating-video.user.js) | Keeps a video playing in a floating window when you leave Safari. Includes music videos. |
-| [Background Audio](background-audio.user.js) | Attempts to keep audio going in the background and between songs. |
+| [Background Audio](background-audio.user.js) | Can keep videos playing even when your iphone screen is turned off. |
 
 ## Setup on iPhone
 
