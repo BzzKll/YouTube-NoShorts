@@ -135,7 +135,30 @@ async function refreshCheck() {
       target.dispatchEvent(event);
     }
   }
+  const preview = home.querySelector('#home-preview');
+  const surface = preview.parentElement;
+  let previewPaused = false, previewTime = 12;
+  Object.defineProperties(preview, {
+    paused: {get:()=>previewPaused}, readyState:{value:4},
+    currentTime:{get:()=>previewTime, set:value=>{previewTime=value}},
+  });
+  preview.pause = () => {previewPaused = true;};
+  preview.muted = false;
+  check(win.getComputedStyle(preview).visibility === 'visible', 'normal preview hidden');
+  function checkThumbnail() {
+    check(preview.paused && preview.currentTime === 0, 'old preview kept playing');
+    check(win.getComputedStyle(preview).visibility === 'hidden', 'old frame still visible');
+    check(win.getComputedStyle(surface).backgroundImage.includes('data:image/png'), 'static thumbnail not restored');
+    check(!preview.muted, 'old preview mute preference changed');
+  }
+  function retryPreview() {
+    previewPaused = false;
+    previewTime = 3;
+    preview.dispatchEvent(new win.Event('play'));
+    checkThumbnail();
+  }
   tap(home.querySelector('.thumb'));
+  checkThumbnail();
   const watchFrame = home.getElementById('mini-watch');
   check(watchFrame, 'Home link did not open watch layer');
   await loaded(watchFrame);
@@ -156,6 +179,7 @@ async function refreshCheck() {
     check(original.textContent === batch && win.location.pathname === '/', 'wrong recommendations or URL');
   }
   minimizeWatch();
+  retryPreview();
   check(win.scrollY === entryScroll, 'lost original scroll position');
   win.scrollTo(0, 850);
   const nextScroll = win.scrollY;
@@ -164,6 +188,8 @@ async function refreshCheck() {
   minimizeWatch();
   check(win.scrollY === nextScroll, 'expand then minimize lost scroll position');
   cover.querySelector('button:last-child').click();
+  checkThumbnail();
+  retryPreview();
   check(!watchFrame.isConnected, 'X left the watch frame connected, mode ' + home.documentElement.dataset.miniWatch);
   check(win.scrollY === nextScroll, 'X changed scroll from ' + nextScroll + ' to ' + win.scrollY);
   check(home.querySelector('#selection') === original && win.location.pathname === '/', 'close replaced recommendations');
@@ -223,7 +249,11 @@ async function testRefresh() {
       res.end(`<!doctype html><meta http-equiv="Content-Security-Policy" content="img-src 'none'"><div id="player-container-id"><video></video></div><script>${topScript}</script>`);
     } else if (req.url === '/') {
       res.end(`<!doctype html><div id="home" style="height:3000px">
-        <ytm-rich-item-renderer style="display:block;padding-top:550px">
+        <ytm-rich-item-renderer style="display:block;padding-top:450px">
+          <div class="html5-video-player" style="height:100px"><video id="home-preview"
+             poster="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aDVkAAAAASUVORK5CYII="></video></div>
+        </ytm-rich-item-renderer>
+        <ytm-rich-item-renderer style="display:block">
           <div role="button" class="thumb">Play preview</div>
           <a id="selection" href="/watch?v=fromhome"><h3>Batch ${++homeLoads}</h3></a>
         </ytm-rich-item-renderer>
@@ -245,7 +275,7 @@ async function testRefresh() {
     const body = stdout.match(/<body[^>]*>/)?.[0] || 'No body';
     if (!body.includes('data-result="passed"')) throw new Error('Reload check failed. ' + body);
     if (homeLoads !== 4 || blockedLoads !== 2) throw new Error('Unexpected Home request count ' + homeLoads);
-    console.log('PASS Chrome mobile taps, repeated minimize, blocked frame recovery, close and reload');
+    console.log('PASS Chrome static thumbnail restoration, mobile taps, repeated minimize, blocked frame recovery, close and reload');
   } finally {
     server.close();
     fs.rmSync(profile, { recursive: true, force: true, maxRetries: 3 });

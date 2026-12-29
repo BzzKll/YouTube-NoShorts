@@ -29,7 +29,7 @@ function setup(order=files, url="https://m.youtube.com/watch?v=test", frameKind=
     return e;
   }
   class Element {
-    constructor(tag='div'){this.nodeType=1;this.localName=this.tag=tag;this.attrs=new Map;this.style={setProperty(){}};this.children=[];this.textContent='';this.isConnected=false;this.parentNode=null;this.id='';this.listeners={};}
+    constructor(tag='div'){this.nodeType=1;this.localName=this.tag=tag;this.attrs=new Map;this.style={setProperty(k,v){this[k]=v},removeProperty(k){delete this[k]}};this.children=[];this.textContent='';this.isConnected=false;this.parentNode=null;this.id='';this.listeners={};}
     setAttribute(k,v){this.attrs.set(k,String(v));}
     getAttribute(k){return this.attrs.get(k)??null;}
     hasAttribute(k){return this.attrs.has(k);}
@@ -68,9 +68,13 @@ function setup(order=files, url="https://m.youtube.com/watch?v=test", frameKind=
   movie.querySelectorAll=s=>s.includes('.ytp-skip-ad-button')?[skip]:[];
   main=new Video();
   const preview=new Video(), previewPlayer=new Element();
+  preview.isConnected=true;
+  preview.poster='https://i.ytimg.com/vi/preview/hqdefault.jpg';
+  const baseClosest=preview.closest.bind(preview);
+  preview.closest=s=>s.includes('ytm-inline-playback-player')?previewPlayer:baseClosest(s);
   previewPlayer.querySelector=s=>s==='video'?preview:null;
   const feedHead=new Element('head');
-  const feedDoc={head:feedHead, dispatchEvent(){}, querySelector(){return null;}, addEventListener(){}, getElementById(){return null;}, importNode(node){return new Element(node.tag)}, querySelectorAll(s){return s==='video'?[preview]:[];}};
+  const feedDoc={head:feedHead, createElement(tag){return new Element(tag)}, dispatchEvent(){}, querySelector(){return null;}, addEventListener(n,fn){on('feed',n,fn)}, getElementById(){return null;}, importNode(node){return new Element(node.tag)}, querySelectorAll(s){return s==='video'?[preview]:[];}};
   let previewAd=false;
   class Doc {
     get hidden(){return hidden}
@@ -86,7 +90,7 @@ function setup(order=files, url="https://m.youtube.com/watch?v=test", frameKind=
       if(s.includes('video'))return main;
       return null;
     }
-    querySelectorAll(s){return s.includes('ytm-pivot-bar-item-renderer')?[short]:[];}
+    querySelectorAll(s){return s==='video'&&location.pathname==='/'?[preview]:s.includes('ytm-pivot-bar-item-renderer')?[short]:[];}
     getElementById(id){return registry.get(id)||null;}
     createElement(tag){
       const el=new Element(tag);
@@ -129,11 +133,41 @@ function setup(order=files, url="https://m.youtube.com/watch?v=test", frameKind=
   emit('DOMContentLoaded',document,'document');
   const advance=(ms)=>{const end=time+ms;for(;;){tasks.sort((a,b)=>a.when-b.when);if(!tasks.length||tasks[0].when>end)break;const t=tasks.shift();time=t.when;timerCalls++;t.cb();if(t.repeat){t.when+=t.delay;tasks.push(t)}}time=end;};
   return {document,window,navigations,root,short,ctx,advance,emit,location,preview,container,notify,movie,skip,
-    feedDoc,timerCalls:()=>timerCalls,clicks:()=>skipClicks,previewAd:s=>{previewAd=s},video:()=>main,newVideo:()=>{main=new Video();emit('loadstart',main,'document');return main},ad:s=>{ad=s;notify(movie,'class')},hide:s=>{hidden=s;emit('visibilitychange',document);emit('webkitvisibilitychange',document)},nativeHidden:()=>Doc.prototype.__lookupGetter__('hidden').call(document)};
+    feedDoc,previewPlayer,timerCalls:()=>timerCalls,clicks:()=>skipClicks,previewAd:s=>{previewAd=s},video:()=>main,newVideo:()=>{main=new Video();emit('loadstart',main,'document');return main},ad:s=>{ad=s;notify(movie,'class')},hide:s=>{hidden=s;emit('visibilitychange',document);emit('webkitvisibilitychange',document)},nativeHidden:()=>Doc.prototype.__lookupGetter__('hidden').call(document)};
 }
 let passed=0;
 async function test(label,fn){await fn();console.log('PASS '+label);passed++}
 (async()=>{
+await test('Home selection restores the static thumbnail, stops queued autoplay, and preserves sound preferences',()=>{
+ for(const muted of [false,true]){
+   for(const order of [files,[...files].reverse(),['mini-player']]){
+     const h=setup(order,'https://m.youtube.com/'),p=h.preview;
+     p.muted=muted;p.volume=0.6;p.play();
+     assert.equal(p.paused,false);
+     assert.equal(homeClick(h,'/watch?v=next').stopped,true);
+     assert.equal(p.paused,true);
+     assert.equal(p.currentTime,0);
+     assert.equal(p.hasAttribute('data-mini-preview-stopped'),true);
+     assert.equal(h.previewPlayer.hasAttribute('data-mini-preview-surface'),true);
+     assert.equal(h.previewPlayer.style['--mini-preview-thumbnail'],'url("'+p.poster+'")');
+     assert.equal(p.muted,muted);assert.equal(p.volume,0.6);
+     p.paused=false;h.emit('play',p,'document');
+     assert.equal(p.paused,true);
+     h.emit('popstate',h.window);
+     p.paused=false;h.emit('playing',p,'document');
+     assert.equal(p.paused,true);
+     assert.equal(p.hasAttribute('data-mini-preview-stopped'),true);
+     h.emit('pointermove',p,'document',{isTrusted:false});
+     assert.equal(p.hasAttribute('data-mini-preview-stopped'),true);
+     h.emit('touchstart',p,'document',{isTrusted:true,touches:[]});
+     assert.equal(p.hasAttribute('data-mini-preview-stopped'),false);
+     assert.equal(h.previewPlayer.hasAttribute('data-mini-preview-surface'),false);
+     p.play();h.emit('play',p,'document');
+     assert.equal(p.paused,false);
+     assert.equal(p.muted,muted);assert.equal(p.volume,0.6);
+   }
+ }
+});
 for(const order of [files,[...files].reverse()]) {
  const prefix=order[0]==='floating-video'?'floating-first':'background-after-other-scripts';
  await test(prefix+' shared visibility, music PiP, lock resume and next-song audio',()=>{
@@ -207,25 +241,28 @@ await test('watch ads still skip while a feed preview is also present; navigatio
  assert.equal(v.muted,true);assert.equal(h.clicks(),1);assert.equal(v.currentTime,1);assert.equal(p.muted,false);assert.equal(p.currentTime,1);
  h.location.pathname='/';h.emit('popstate',h.window);h.advance(200);assert.equal(v.muted,false);assert.equal(v.hasAttribute('data-yt-suite-ad-muted'),false);
 });
-await test('closing mini player releases temporary preview mute and restores native controls',()=>{
- const h=setup(),v=h.video(),p=h.preview;v.play();
- h.emit('touchstart',h.container,'document',{touches:[{clientX:10,clientY:20}]});
- h.emit('touchmove',h.container,'document',{touches:[{clientX:10,clientY:150}]});
- h.emit('touchend',h.container,'document');
- assert.equal(h.root.getAttribute('data-mini'),'on');
- p.play();h.advance(250);assert.equal(p.muted,true);
- h.document.getElementById('mini-cover').children[1].click();
- assert.equal(v.paused,true);assert.equal(p.muted,false);
- p.muted=true;h.advance(1000);assert.equal(p.muted,true);
- p.muted=false;h.advance(1000);assert.equal(p.muted,false);assert.equal(p.paused,false);
-});
-await test('closing mini player does not unmute a previously muted preview',()=>{
- const h=setup(),p=h.preview;p.muted=true;
- h.emit('touchstart',h.container,'document',{touches:[{clientX:10,clientY:20}]});
- h.emit('touchmove',h.container,'document',{touches:[{clientX:10,clientY:150}]});
- h.emit('touchend',h.container,'document');h.advance(250);
- h.document.getElementById('mini-cover').children[1].click();h.advance(500);
- assert.equal(p.muted,true);
+await test('fallback feed previews stop without muting or resuming when mini player closes',()=>{
+ for(const muted of [false,true]){
+   const h=setup(),v=h.video(),p=h.preview;v.play();p.muted=muted;
+   h.emit('touchstart',h.container,'document',{touches:[{clientX:10,clientY:20}]});
+   h.emit('touchmove',h.container,'document',{touches:[{clientX:10,clientY:150}]});
+   h.emit('touchend',h.container,'document');
+   assert.equal(h.root.getAttribute('data-mini'),'on');
+   p.play();h.advance(250);
+   assert.equal(p.paused,true);assert.equal(v.paused,false);
+   assert.equal(p.currentTime,0);
+   assert.equal(p.hasAttribute('data-mini-preview-stopped'),true);
+   assert.equal(p.muted,muted);
+   p.paused=false;h.emit('play',p,'feed');assert.equal(p.paused,true);
+   h.document.getElementById('mini-cover').children[1].click();
+   assert.equal(v.paused,true);assert.equal(p.muted,muted);
+   p.paused=false;h.emit('playing',p,'feed');assert.equal(p.paused,true);
+   h.advance(1000);assert.equal(p.hasAttribute('data-mini-preview-stopped'),true);
+   h.emit('wheel',p,'feed',{isTrusted:true});
+   p.play();h.emit('play',p,'feed');h.advance(1000);
+   assert.equal(p.paused,false);assert.equal(p.muted,muted);
+   assert.equal(p.hasAttribute('data-mini-preview-stopped'),false);
+ }
 });
 await test('one-hour program and short clip keep their playheads through an unskippable ad',()=>{
  for(const duration of [3600,15,Infinity]){
